@@ -34,6 +34,13 @@ synced_on:               2026-12-28
 #              v1.0.x) instead of globbing tools/*.py. exfat-control-socket and
 #              exfat-loop-tick still apply: upstream now falls back to the temp
 #              dir only for EOPNOTSUPP/ENOTSUP, while Linux exFAT answers EPERM.
+#          (4) GUARDS: scripts/exfat-guards.sh (sourced by launch.sh). v1.0.x
+#              refuses gateway.sock.path / gateway.lock with group/other bits;
+#              exFAT shows the mount's mask on every file (0755 under a udisks
+#              auto-mount) -> "unsafe_control_pointer". The launcher warns and
+#              prints `udisksctl mount -b <dev> -o fmask=0077,dmask=0077`, and
+#              moves a dead gateway's pointer/lock/state from the previous
+#              machine aside ("invalid_control_pointer").
 
 # v1.9.0 — Mac fix, Claude subscription sign-in, pinned Hermes Agent release.
 #          (1) THE MAC BUG: data/.env carried HERMES_HOME=/run/media/<user>/HERMES/data

@@ -12,6 +12,20 @@
   `exfat-loop-tick` still apply: upstream now falls back to the temp dir by itself, but only for
   `EOPNOTSUPP`/`ENOTSUP`, and Linux exFAT refuses the socket with `EPERM`.
 - Drive refreshed from the live Mac: `Brain/` vault, skills, memories, SOUL and provider config.
+- New `scripts/exfat-guards.sh`, sourced by `launch.sh` on every start (Hermes v1.0.x checks its control
+  files strictly):
+  - **Linux mount privacy.** v1.0.x refuses a `gateway.sock.path` pointer or `gateway.lock` with any
+    group/other mode bits. exFAT has no per-file modes, so a desktop auto-mount (udisks, umask 022) shows
+    every file as 0755 and every chat stops with `Gateway inaccessible: unsafe_control_pointer` (and
+    `data/.env` / `data/auth.json` are readable by other accounts). The launcher now warns and prints the
+    fix: `udisksctl mount -b <dev> -o fmask=0077,dmask=0077` (from a terminal outside the drive).
+  - **Stale gateway from the last machine.** A gateway that was not shut down leaves its pointer (a
+    `/var/folders/...` or `/tmp/...` path of that machine), lock and state behind:
+    `Gateway inaccessible: invalid_control_pointer`. When the pointer names a socket that does not exist on
+    this machine, the launcher moves those files to `data/backups/stale-gateway-<stamp>/` (nothing deleted;
+    a live gateway's pointer is never touched).
+- Tested on Fedora 44 (x86_64, XFCE) from the exFAT stick: setup (venv on local disk), `--version`,
+  `doctor`, live chats on DeepSeek V4.1 Flash (explabs-free) and Claude Opus 5.5, interactive session.
 
 ## portable-v1.9.1 - 2026-11-20
 - Pin: hermes-agent **v0.23.2** (commit ae2a81c - Mac parity, 2026-11-20). Python build, extras and

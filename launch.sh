@@ -174,6 +174,15 @@ if [ -x "$VIRTUAL_ENV/bin/python" ] && [ -f "$PORTABLE_ROOT/scripts/apply-patche
         || echo "[WARN]  Portable compatibility patches incomplete — chats may fail on this exFAT drive."
 fi
 
+# Hermes v1.0.x control-file checks on exFAT (portable-v1.10.0): warn about a
+# group/other-readable Linux mount, and move a dead gateway's pointer/lock left
+# by the last machine aside. See scripts/exfat-guards.sh.
+if [ -f "$PORTABLE_ROOT/scripts/exfat-guards.sh" ]; then
+    . "$PORTABLE_ROOT/scripts/exfat-guards.sh"
+    portable_mount_privacy_check "$PORTABLE_ROOT" || true
+    portable_stale_gateway_cleanup "$HERMES_HOME" || true
+fi
+
 export HERMES_HOME="$HERMES_HOME"
 
 # data/.env must never pin HERMES_HOME (or the vault) to an absolute path: the

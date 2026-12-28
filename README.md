@@ -28,6 +28,7 @@
 
 *    **Hermes Agent v1.0.7** pinned (`hermes_agent_ref` in `VERSION`), uv **0.11.29**; Python 3.14.9 unchanged. The next start on each machine installs it by itself.
 *    The exFAT socket patches still apply on Linux (exFAT answers `EPERM`); the AppleDouble tool-discovery patch is no longer needed on v1.0.x. Details in [CHANGELOG.md](CHANGELOG.md).
+*    **Linux: mount the stick private.** Hermes v1.0.x refuses control files that other accounts can read, and exFAT shows every file with the mount's mask (0755 under a desktop auto-mount). The launcher warns and prints the one-line fix: `udisksctl mount -b /dev/sdX1 -o fmask=0077,dmask=0077`. It also moves a dead gateway's pointer/lock left by the previous machine aside.
 
 ## 🆕 What's New in portable-v1.9.0 (2026-10-28)
 
