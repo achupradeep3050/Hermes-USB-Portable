@@ -1,12 +1,12 @@
 # Hermes-USB-Portable — version pin
 # Pairs the portable wrapper version with the exact bundled hermes-agent it ships.
 
-portable_version:        portable-v1.9.1
-hermes_agent_version:    0.23.2
-hermes_agent_ref:        v0.23.2
+portable_version:        portable-v1.10.0
+hermes_agent_version:    1.0.7
+hermes_agent_ref:        v1.0.7
 hermes_agent_upstream:   NousResearch/hermes-agent
-hermes_agent_commit:     ae2a81ccc00e9b7c06301523e5bb09608397149c
-synced_on:               2026-11-20
+hermes_agent_commit:     364f6582025d4c9c85690e1030924699f175b02d
+synced_on:               2026-12-28
 
 # `hermes_agent_ref` is the ONE pin every setup script and launcher reads
 # (setup-unix.sh, setup-windows.ps1, launch.sh, launch.bat). Bump it here and
@@ -17,9 +17,23 @@ synced_on:               2026-11-20
 # "No module named 'ruamel'"):
 #   python:     3.14.9   (python-build-standalone 20261021 — same build the official installer ships)
 #   node:       24.16.0  (LTS "Krypton")
-#   uv:         0.11.21
+#   uv:         0.11.29  (v1.10.0: hermes-agent v1.0.7's uv.lock is lock revision 5)
 #   ripgrep:    15.1.0
 #   playwright: 1.64.1   (matches the chromium-1234 build already on the drive)
+
+# v1.10.0 — Hermes Agent v1.0.7 pinned (Mac parity, 2026-12-28) + uv 0.11.29.
+#          (1) PIN: hermes_agent_ref v0.23.2 -> v1.0.7 (commit 364f658). Python
+#              3.14.9 stays: v1.0.7 keeps requires-python >=3.11,<3.15 and its
+#              python_version >= '3.14' markers; extras all/anthropic/telegram
+#              still exist; the locked export is 121 packages.
+#          (2) UV: 0.11.21 -> 0.11.29, and the cached uv archive now carries its
+#              version (uv-<ver>.tar.gz / uv-<ver>.zip): the old fixed name
+#              uv.tar.gz made a bump silently reuse the previous uv.
+#          (3) PATCHES: appledouble-tools is reported "not needed" when
+#              tools/registry.py imports a fixed module list (_TOOL_MODULES,
+#              v1.0.x) instead of globbing tools/*.py. exfat-control-socket and
+#              exfat-loop-tick still apply: upstream now falls back to the temp
+#              dir only for EOPNOTSUPP/ENOTSUP, while Linux exFAT answers EPERM.
 
 # v1.9.0 — Mac fix, Claude subscription sign-in, pinned Hermes Agent release.
 #          (1) THE MAC BUG: data/.env carried HERMES_HOME=/run/media/<user>/HERMES/data

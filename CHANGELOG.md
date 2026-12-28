@@ -1,5 +1,18 @@
 # Changelog
 
+## portable-v1.10.0 - 2026-12-28
+- Pin: hermes-agent **v1.0.7** (commit 364f658 - Mac parity, 2026-12-28). Python 3.14.9 build unchanged:
+  v1.0.7 keeps `requires-python >=3.11,<3.15` and its `python_version >= '3.14'` markers; extras
+  `all`/`anthropic`/`telegram` still exist (locked export: 121 packages).
+- uv **0.11.21 -> 0.11.29** (v1.0.7's `uv.lock` is lock revision 5). The cached uv archive now carries its
+  version (`uv-<ver>.tar.gz`, Windows `uv-<ver>.zip`): with the old fixed name `uv.tar.gz`, a bump silently
+  reused the previous uv.
+- `scripts/apply-patches.py`: `appledouble-tools` is reported as not needed when `tools/registry.py` imports a
+  fixed module list (`_TOOL_MODULES`, v1.0.x) instead of globbing `tools/*.py`. `exfat-control-socket` and
+  `exfat-loop-tick` still apply: upstream now falls back to the temp dir by itself, but only for
+  `EOPNOTSUPP`/`ENOTSUP`, and Linux exFAT refuses the socket with `EPERM`.
+- Drive refreshed from the live Mac: `Brain/` vault, skills, memories, SOUL and provider config.
+
 ## portable-v1.9.1 - 2026-11-20
 - Pin: hermes-agent **v0.23.2** (commit ae2a81c - Mac parity, 2026-11-20). Python build, extras and
   playwright pins unchanged from v1.9.0.

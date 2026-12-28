@@ -12,7 +12,7 @@ the launchers download one **pinned release tag** of it, not upstream `main`.
 | Field | Meaning |
 |---|---|
 | `portable_version` (`portable-vX.Y.Z`) | The launcher/scripts/docs in **this** repo. Bump on wrapper changes. |
-| `hermes_agent_ref` | **The pin.** Release tag of hermes-agent to install (e.g. `v0.22.5`). Read by `setup-unix.sh`, `setup-windows.ps1`, `launch.sh`, `launch.bat`. |
+| `hermes_agent_ref` | **The pin.** Release tag of hermes-agent to install (e.g. `v1.0.7`). Read by `setup-unix.sh`, `setup-windows.ps1`, `launch.sh`, `launch.bat`. |
 | `hermes_agent_version` / `hermes_agent_commit` | Record of what that tag is (version string + commit), for humans. |
 
 How a pin change reaches a drive:

@@ -71,7 +71,7 @@ esac
 # so on 3.13 a chat dies with "No module named 'ruamel'". Same build the official
 # installer ships (python-build-standalone 20261021).
 PY_TAG="20261021"; PY_VER="3.14.9"
-NODE_VER="24.16.0"; UV_VER="0.11.21"; RG_VER="15.1.0"
+NODE_VER="24.16.0"; UV_VER="0.11.29"; RG_VER="15.1.0"
 if [ "$PLATFORM" = "macos" ]; then
     PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY_TAG}/cpython-${PY_VER}+${PY_TAG}-${PYTHON_ARCH}-apple-darwin-install_only.tar.gz"
     NODE_URL="https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-darwin-${ARCH}.tar.gz"
@@ -295,12 +295,18 @@ fi
 # ---------------------------------------------------------------------------
 # 3. uv
 # ---------------------------------------------------------------------------
-step "Installing uv ..."
-UV_ARCHIVE="$RUNTIME_DIR/uv.tar.gz"
+step "Installing uv ${UV_VER} ..."
+# Versioned name: download() reuses any intact cached file, so the old fixed
+# name uv.tar.gz kept the first uv forever (v1.10.0 needs >= 0.11.29 for
+# hermes-agent v1.0.7's lock revision 5).
+UV_ARCHIVE="$RUNTIME_DIR/uv-${UV_VER}.tar.gz"
 if ! download "$UV_URL" "$UV_ARCHIVE"; then
     echo "[ERROR] Failed to download uv. Aborting."
     exit 1
 fi
+for _old in "$RUNTIME_DIR"/uv.tar.gz "$RUNTIME_DIR"/uv-*.tar.gz; do
+    { [ -f "$_old" ] && [ "$_old" != "$UV_ARCHIVE" ] && rm -f "$_old"; } || true
+done
 # uv ships `uv` + `uvx` (uvx is a hardlink/symlink to uv) — extract_tgz
 # dereferences them into real files so the exFAT drive can hold them.
 if extract_tgz "$UV_ARCHIVE" "$RUNTIME_DIR/uv"; then

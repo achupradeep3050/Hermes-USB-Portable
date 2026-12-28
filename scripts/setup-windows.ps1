@@ -30,7 +30,8 @@ New-Item -ItemType Directory -Force -Path $RuntimeDir, $SrcDir, $BinDir, $TempDi
 # v0.22.x marks its core deps python_version >= '3.14'; 3.13 cannot run it.
 $PythonUrl  = "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.14.9+20261021-x86_64-pc-windows-msvc-install_only.tar.gz"
 $NodeUrl    = "https://nodejs.org/dist/v24.16.0/node-v24.16.0-win-x64.zip"
-$UvUrl      = "https://github.com/astral-sh/uv/releases/download/0.11.21/uv-x86_64-pc-windows-msvc.zip"
+$UvVer      = "0.11.29"
+$UvUrl      = "https://github.com/astral-sh/uv/releases/download/$UvVer/uv-x86_64-pc-windows-msvc.zip"
 $RgUrl      = "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-pc-windows-msvc.zip"
 $GitUrl     = "https://github.com/git-for-windows/git/releases/download/v2.53.0.windows.1/MinGit-2.53.0-64-bit.zip"
 # Hermes Agent source is pinned to VERSION's hermes_agent_ref - the same pin
@@ -260,7 +261,9 @@ Write-Done "Node.js ready"
 # 3. uv (Python package manager)
 # ---------------------------------------------------------------------------
 Write-Step "Installing uv ..."
-$uvArchive = Join-Path $RuntimeDir "uv.zip"
+# Versioned name so a uv bump never reuses an older cached uv.zip (v1.10.0).
+$uvArchive = Join-Path $RuntimeDir "uv-$UvVer.zip"
+Remove-Item (Join-Path $RuntimeDir "uv.zip") -Force -ErrorAction SilentlyContinue
 Download-File $UvUrl $uvArchive
 Extract-Zip $uvArchive (Join-Path $RuntimeDir "uv")
 Write-Done "uv ready"

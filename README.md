@@ -24,6 +24,11 @@
 
 ---
 
+## 🆕 What's New in portable-v1.10.0 (2026-12-28)
+
+*    **Hermes Agent v1.0.7** pinned (`hermes_agent_ref` in `VERSION`), uv **0.11.29**; Python 3.14.9 unchanged. The next start on each machine installs it by itself.
+*    The exFAT socket patches still apply on Linux (exFAT answers `EPERM`); the AppleDouble tool-discovery patch is no longer needed on v1.0.x. Details in [CHANGELOG.md](CHANGELOG.md).
+
 ## 🆕 What's New in portable-v1.9.0 (2026-10-28)
 
 *    **Hermes Agent v0.22.5**, pinned in `VERSION` (`hermes_agent_ref`) — every OS installs exactly that release; changing the pin updates a drive on its next start.
@@ -438,7 +443,7 @@ Full reference: [docs/SAFE-EJECT.md](docs/SAFE-EJECT.md).
 ## 🔄 Updating Hermes Agent
 
 The bundled Hermes Agent is **pinned to a release tag**: `hermes_agent_ref:` in `VERSION`
-(currently **`v0.22.5`**). Every setup script and launcher reads that one pin.
+(currently **`v1.0.7`**). Every setup script and launcher reads that one pin.
 
 *   **Via Launcher**: `[4] Advanced Options` → `[5] Update Hermes`. It runs `git pull` on the
     portable repo to fetch the newest launcher and pin. If the pin changed, it restarts the launcher,

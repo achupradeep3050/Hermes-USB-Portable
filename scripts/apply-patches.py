@@ -18,7 +18,10 @@ Patches (each carries a "hermes-portable patch:" marker in the patched file):
                                                      to loopback TCP (as on Windows)
   appledouble-tools     tools/registry.py           tool discovery skips the binary
                                                      "._<name>" twins macOS writes on
-                                                     exFAT (UnicodeDecodeError otherwise)
+                                                     exFAT (UnicodeDecodeError otherwise).
+                                                     Reported "not needed" on releases
+                                                     that import a fixed module list
+                                                     (hermes-agent v1.0.x _TOOL_MODULES).
 
 Idempotent: a patch whose marker is already present is skipped, so launch.sh
 runs this on every start (two small file reads). Windows uses named pipes and
@@ -97,6 +100,10 @@ def resolve_server_socket_path(home: Path) -> tuple[Path, Optional[Path]]:
     {
         "id": "appledouble-tools",
         "file": "tools/registry.py",
+        # hermes-agent v1.0.x imports a fixed module list instead of globbing tools/*.py,
+        # so the binary "._<name>" twins can no longer reach tool discovery.
+        "not_needed_if": "_TOOL_MODULES: tuple[str, ...] = (",
+        "not_needed_why": "imports a fixed module list (_TOOL_MODULES), no tools/*.py glob",
         "old": '''    candidates = list(tools_path.glob("*.py")) + list(tools_path.glob("*/tool.py"))
     return sorted(candidates)
 ''',
@@ -151,6 +158,12 @@ def main() -> int:
         if tag in text:
             if not args.quiet:
                 print(f"[OK]    {patch['id']}: already applied")
+            continue
+        gone = patch.get("not_needed_if")
+        if gone and gone in text:
+            if not args.quiet:
+                print(f"[OK]    {patch['id']}: not needed - {patch['file']} "
+                      f"{patch.get('not_needed_why', 'changed upstream')}")
             continue
         if text.count(patch["old"]) != 1:
             print(f"[WARN]  {patch['id']}: anchor not found in {patch['file']} - this Hermes release "
