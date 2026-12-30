@@ -28,6 +28,11 @@ Patches (each carries a "hermes-portable patch:" marker in the patched file):
                                                      cannot hold symlinks): the profile lock
                                                      SingletonLock is a symlink, so Chromium
                                                      exits 21 on a Linux exFAT drive.
+  exfat-pm-runtime      pm/runtime.py               PM's isolated runtime venv moves to
+                                                     $HERMES_PORTABLE_PM_RUNTIME (local disk,
+                                                     same rule): `uv venv` symlinks bin/python,
+                                                     so every lazy PM install (Chromium,
+                                                     ffmpeg ...) failed on Linux exFAT.
 
 Idempotent: a patch whose marker is already present is skipped, so launch.sh
 runs this on every start (two small file reads). Windows uses named pipes and
@@ -176,6 +181,27 @@ def resolve_server_socket_path(home: Path) -> tuple[Path, Optional[Path]]:
     if portable_root:
         return Path(portable_root) / hashlib.sha256(str(home).encode()).hexdigest()[:12] / "chromium"
     return Path(home) / "cache" / "browser" / "chromium"
+''',
+    },
+    {
+        "id": "exfat-pm-runtime",
+        "file": "pm/runtime.py",
+        # pm/runtime.py (PM's own isolated runtime) arrived with hermes-agent v1.x.
+        "optional_file": True,
+        "old": '''    project = project or Path(__file__).resolve().parent
+    identity = _inputs(project, python)
+    env = runtime_environment()
+''',
+        "new": '''    project = project or Path(__file__).resolve().parent
+    # hermes-portable patch: exfat-pm-runtime - `uv venv` links bin/python to the interpreter with a symlink,
+    # which a Linux exFAT drive refuses ("failed to symlink file ... Operation not permitted"), so every lazy
+    # PM install (Chromium for the browser tool, ffmpeg, ...) failed before it started. The portable launcher
+    # then names a private local folder in HERMES_PORTABLE_PM_RUNTIME; the tools themselves stay on the drive.
+    portable_runtime = os.environ.get("HERMES_PORTABLE_PM_RUNTIME", "").strip()
+    if portable_runtime and os.path.isabs(portable_runtime):
+        root = Path(portable_runtime)
+    identity = _inputs(project, python)
+    env = runtime_environment()
 ''',
     },
 ]
