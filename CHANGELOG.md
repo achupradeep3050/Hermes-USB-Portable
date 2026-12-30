@@ -35,7 +35,7 @@
   Windows: run `launch.bat pm install node npm pnpm ripgrep ffmpeg` once.
 - `.gitignore`: `.metadata_never_index` (keeps Spotlight off the stick) and `USB-README-*.md`.
 - Drive refreshed from the live Mac: skills (+ the three office skills active), memories, SOUL, provider config and
-  keys (`omniroute` is Mac-local and stays off; a stale `browser.cdp_url` from a one-off Chrome removed), the
+  keys (`omniroute` is Mac-local and stays off; the drive's own `browser.*` settings are kept as they were), the
   `Brain/` vault, the 2026-12-30 OpenViking memory snapshot (one verified archive instead of 46k small files) and
   restore kit v3.
 - Tested on Fedora 44 (x86_64) from the exFAT stick: setup (venv on local disk), `--version`, `doctor`, live chats on
