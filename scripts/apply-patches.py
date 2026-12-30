@@ -33,6 +33,10 @@ Patches (each carries a "hermes-portable patch:" marker in the patched file):
                                                      same rule): `uv venv` symlinks bin/python,
                                                      so every lazy PM install (Chromium,
                                                      ffmpeg ...) failed on Linux exFAT.
+  exfat-uv-cache        pm/packages.py              PM's uv cache moves to
+                                                     $HERMES_PORTABLE_UV_CACHE (local disk):
+                                                     uv's cache links wheels to archive-v0/
+                                                     with symlinks.
 
 Idempotent: a patch whose marker is already present is skipped, so launch.sh
 runs this on every start (two small file reads). Windows uses named pipes and
@@ -202,6 +206,26 @@ def resolve_server_socket_path(home: Path) -> tuple[Path, Optional[Path]]:
         root = Path(portable_runtime)
     identity = _inputs(project, python)
     env = runtime_environment()
+''',
+    },
+    {
+        "id": "exfat-uv-cache",
+        "file": "pm/packages.py",
+        "optional_file": True,
+        "old": '''    from hermes_constants import get_default_hermes_root
+
+    return get_default_hermes_root() / "cache" / "uv"
+''',
+        "new": '''    from hermes_constants import get_default_hermes_root
+
+    # hermes-portable patch: exfat-uv-cache - uv's cache links every wheels-v*/ entry to archive-v0/ with a
+    # symlink, which a Linux exFAT drive refuses ("Failed to write to the distribution cache ... failed to
+    # symlink"), so PM could not install anything there. The portable launcher then names a local-disk cache in
+    # HERMES_PORTABLE_UV_CACHE (the same one its own setup uses).
+    portable_cache = os.environ.get("HERMES_PORTABLE_UV_CACHE", "").strip()
+    if portable_cache and os.path.isabs(portable_cache):
+        return Path(portable_cache)
+    return get_default_hermes_root() / "cache" / "uv"
 ''',
     },
 ]

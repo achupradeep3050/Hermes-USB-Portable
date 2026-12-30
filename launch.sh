@@ -212,15 +212,17 @@ export NPM_CONFIG_PREFIX="$RUNTIME_DIR/node"
 # (Linux exFAT: the venv lives off the drive for the same reason) cannot hold ->
 # Chromium exits 21. scripts/apply-patches.py (exfat-browser-profiles) reads this
 # variable and keeps those profiles on local disk instead. The same goes for PM's
-# own isolated runtime venv (exfat-pm-runtime): `uv venv` symlinks bin/python, so
-# without it every lazy PM install (Chromium itself, ffmpeg ...) failed on Linux.
+# own isolated runtime venv (exfat-pm-runtime) and PM's uv cache (exfat-uv-cache):
+# `uv venv` symlinks bin/python and uv's cache links wheels with symlinks, so
+# without them every lazy PM install (Chromium itself, ffmpeg ...) failed on Linux.
 case "$VIRTUAL_ENV" in
-    "$PORTABLE_ROOT"/*) unset HERMES_PORTABLE_BROWSER_ROOT HERMES_PORTABLE_PM_RUNTIME ;;
+    "$PORTABLE_ROOT"/*) unset HERMES_PORTABLE_BROWSER_ROOT HERMES_PORTABLE_PM_RUNTIME HERMES_PORTABLE_UV_CACHE ;;
     *)  _PB_BASE="/tmp"; [ "$PLATFORM" = "macos" ] && _PB_BASE="${TMPDIR:-/tmp}"
         _PB_ID="$(echo "$RUNTIME_DIR" | md5sum 2>/dev/null | cut -c1-8 || echo hermes)"
         export HERMES_PORTABLE_BROWSER_ROOT="${_PB_BASE%/}/hermes-portable-browser-${_PB_ID}"
         export HERMES_PORTABLE_PM_RUNTIME="${_PB_BASE%/}/hermes-portable-pm-${_PB_ID}/pm-runtime"
-        for _pd in "$HERMES_PORTABLE_BROWSER_ROOT" "${HERMES_PORTABLE_PM_RUNTIME%/pm-runtime}"; do
+        export HERMES_PORTABLE_UV_CACHE="${_PB_BASE%/}/hermes-uv-cache-${_PB_ID}"
+        for _pd in "$HERMES_PORTABLE_BROWSER_ROOT" "${HERMES_PORTABLE_PM_RUNTIME%/pm-runtime}" "$HERMES_PORTABLE_UV_CACHE"; do
             mkdir -p "$_pd" && chmod 700 "$_pd" 2>/dev/null || true
         done ;;
 esac
