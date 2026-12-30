@@ -86,6 +86,44 @@ def resolve_server_socket_path(home: Path) -> tuple[Path, Optional[Path]]:
 ''',
     },
     {
+        "id": "exfat-control-fallback",
+        "file": "gateway/control_socket.py",
+        "old": '''    name = f"hermes-gw-{_home_hash(home)}/control.sock"
+    runtime = _private_runtime_dir()
+    candidates = ([runtime / name] if runtime else []) + [Path(tempfile.gettempdir()) / name] + (
+        [] if _IS_WINDOWS else [Path("/tmp") / name])  # no-tmp: ok — AF_UNIX 104-byte path limit needs the short /tmp candidate
+    return next((c for c in candidates if _fits_sun_path(c)), candidates[0])
+''',
+        "new": '''    name = f"hermes-gw-{_home_hash(home)}/control.sock"
+    runtime = _private_runtime_dir()
+    candidates = ([runtime / name] if runtime else []) + [Path(tempfile.gettempdir()) / name] + (
+        [] if _IS_WINDOWS else [Path("/tmp") / name])  # no-tmp: ok — AF_UNIX 104-byte path limit needs the short /tmp candidate
+    # hermes-portable patch: exfat-control-fallback - Hermes points TMPDIR at HERMES_HOME/cache/scratch, and on
+    # the exFAT stick that directory cannot hold a socket either (EPERM on Linux, EOPNOTSUPP on macOS), so the
+    # fallback must skip a temp dir whose filesystem refuses AF_UNIX nodes and use the next one (/tmp).
+    def _portable_holds_sockets(directory: Path) -> bool:
+        probe = Path(directory) / f".gwf{os.getpid()}"
+        if not _fits_sun_path(probe) or not Path(directory).is_dir():
+            return False
+        with contextlib.suppress(OSError):
+            probe.unlink()
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.bind(str(probe))
+        except OSError:
+            return False
+        finally:
+            with contextlib.suppress(OSError):
+                probe.unlink()
+        return True
+    if not _IS_WINDOWS:
+        usable = [c for c in candidates if _fits_sun_path(c) and _portable_holds_sockets(c.parent.parent)]
+        if usable:
+            return usable[0]
+    return next((c for c in candidates if _fits_sun_path(c)), candidates[0])
+''',
+    },
+    {
         "id": "exfat-loop-tick",
         "file": "gateway/shutdown_watchdog.py",
         "old": '''            _sweep_stale_tick_sockets(tick_socket_path)
