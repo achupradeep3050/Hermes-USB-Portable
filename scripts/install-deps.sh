@@ -8,7 +8,7 @@
 # (venv rebuilt after a reboot, or venv older than the source on the drive).
 #
 # Installs EXACTLY the dependency set upstream locks in uv.lock, then
-# hermes-agent itself (editable, compat mode), then Playwright. Exit 0 only
+# hermes-agent itself (editable, compat mode). Exit 0 only
 # when `import hermes_cli.main` works in the venv; on success the venv is
 # stamped with src/hermes-agent/.portable-ref.
 # ============================================================================

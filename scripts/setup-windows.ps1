@@ -428,15 +428,16 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # ---------------------------------------------------------------------------
-# 10. Install Playwright browsers (optional, for web tools)
+# 10. Browser: Hermes' own Chromium (portable-v1.11.0)
 # ---------------------------------------------------------------------------
-Write-Step "Installing Playwright browsers (optional) ..."
-$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $RuntimeDir "playwright"
-try {
-    & $venvPython -m playwright install chromium 2>$null
-    Write-Done "Playwright browsers ready"
-} catch {
-    Write-Warn "Playwright browser install failed (web tools may be limited)"
+# Hermes Agent v1.x installs its pinned Chromium itself (its package manager,
+# into data\tools on the first browser use) and never imports Python
+# Playwright, so the old Playwright browser cache is unused: drop it.
+$pwCache = Join-Path $RuntimeDir "playwright"
+if (Test-Path $pwCache) {
+    Write-Step "Removing the unused Playwright browser cache (Hermes v1.x brings its own Chromium) ..."
+    Remove-Item -Recurse -Force $pwCache -ErrorAction SilentlyContinue
+    Write-Done "Playwright cache removed"
 }
 
 # ---------------------------------------------------------------------------

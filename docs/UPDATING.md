@@ -12,7 +12,7 @@ the launchers download one **pinned release tag** of it, not upstream `main`.
 | Field | Meaning |
 |---|---|
 | `portable_version` (`portable-vX.Y.Z`) | The launcher/scripts/docs in **this** repo. Bump on wrapper changes. |
-| `hermes_agent_ref` | **The pin.** Release tag of hermes-agent to install (e.g. `v1.0.7`). Read by `setup-unix.sh`, `setup-windows.ps1`, `launch.sh`, `launch.bat`. |
+| `hermes_agent_ref` | **The pin.** Release tag of hermes-agent to install (e.g. `v1.1.2`). Read by `setup-unix.sh`, `setup-windows.ps1`, `launch.sh`, `launch.bat`. |
 | `hermes_agent_version` / `hermes_agent_commit` | Record of what that tag is (version string + commit), for humans. |
 
 How a pin change reaches a drive:
@@ -39,12 +39,17 @@ ROOT="$(pwd)"
 
 # 1. Pick the release (stable tags only, never main).
 git ls-remote --tags https://github.com/NousResearch/hermes-agent | grep -E 'refs/tags/v[0-9.]+$' | tail -3
-#    Check its requires-python still accepts the bundled Python (3.13.x) and note
-#    any pinned extras (python-telegram-bot, playwright) that changed.
+#    Check its requires-python still accepts the bundled Python (3.14.x) and note
+#    any pinned extras (python-telegram-bot) that changed. Take the runtime pins
+#    (python, node, uv, ripgrep) from the release's own pm/lock.json, so the stick
+#    runs what the official installer ships.
 
 # 2. Edit VERSION: hermes_agent_ref, hermes_agent_version, hermes_agent_commit,
-#    portable_version, synced_on. Keep HERMES_EXTRAS / PLAYWRIGHT_PIN in
-#    setup-unix.sh and launch.sh in sync.
+#    portable_version, synced_on. Keep HERMES_EXTRAS in setup-unix.sh and
+#    launch.sh in sync, and the NODE_VER / UV_VER / RG_VER pins identical in
+#    setup-unix.sh and setup-windows.ps1. Then run
+#    `scripts/apply-patches.py --check <the new source>`: every patch must report
+#    "applied" or "not needed" (exit 2 = an anchor moved; refresh that patch).
 
 # 3. Install it on THIS OS through the real code path, from a normal terminal.
 #    Running the launcher does the pin check and setup; running setup alone works too:
@@ -52,7 +57,7 @@ bash scripts/setup-unix.sh "$ROOT"          # macOS / Linux
 #    (Windows: delete .cache\runtimes\windows-x64\ready.flag, then run launch.bat)
 
 # 4. Verify on this OS (then on the others).
-bash launch.sh --version                    # -> the new version, Python 3.13.x
+bash launch.sh --version                    # -> the new version, Python 3.14.x
 bash launch.sh doctor                       # all green except provider reachability
 bash launch.sh chat -q 'Reply with exactly: OK' --provider <p> --model <m>
 printf '6\n' | bash launch.sh               # menu renders, brain detected, then exit

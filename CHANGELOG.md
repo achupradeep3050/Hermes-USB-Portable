@@ -1,5 +1,48 @@
 # Changelog
 
+## portable-v1.11.0 - 2026-12-30
+- Pin: hermes-agent **v1.1.2** (commit d877855, 2026-12-28 - the latest stable; the v1.1.2-based canaries are
+  prereleases and skipped). `requires-python >=3.11,<3.15`, the `python_version >= '3.14'` markers and the extras
+  `all`/`anthropic`/`telegram` are unchanged; `uv.lock` is still revision 5.
+- Runtime pins now follow upstream's own `pm/lock.json`, so the stick runs what the official installer ships:
+  Node **24.16.0 -> 26.15.1**, uv **0.11.29 -> 0.13.5**, ripgrep **15.1.0 -> 15.2.0** (Python 3.14.9+20261021
+  unchanged). The cached Node and ripgrep archives now carry their version (`node-<ver>.tar.xz`, `rg-<ver>.tar.gz`,
+  Windows `rg-<ver>.zip`) and older ones are removed: a fixed name silently reused the previous build.
+- Setup counts the exFAT dereference copy (`find -L` on the local stage vs `find` on the drive) and fails on a short
+  copy instead of leaving a half-copied runtime behind.
+- **Python Playwright dropped.** Hermes v1.x installs its own pinned Chromium with its package manager (pm) into
+  `data/tools/` and nothing imports playwright any more. Setup removes `.cache/runtimes/<os>/playwright` (~600 MB
+  per OS; Windows setup too, instead of its old `playwright install chromium` step) and `launch.sh` no longer
+  exports `PLAYWRIGHT_BROWSERS_PATH`.
+- **The browser tool works on Linux from the exFAT stick** (it never did: Chromium could not even be installed).
+  Four new patches in `scripts/apply-patches.py`. The first three act only through a variable `launch.sh` sets when
+  the venv lives off the drive (Linux exFAT holds no symlinks), so macOS and Windows are unaffected by them:
+  - `exfat-pm-runtime` (`pm/runtime.py`): pm's isolated runtime venv goes to `$HERMES_PORTABLE_PM_RUNTIME`
+    (`/tmp/hermes-portable-pm-<id>/`). `uv venv` symlinks `bin/python`, so every lazy pm install (Chromium,
+    ffmpeg, node ...) died with `failed to symlink file ... Operation not permitted`.
+  - `exfat-uv-cache` (`pm/packages.py`): pm's uv cache goes to `$HERMES_PORTABLE_UV_CACHE`, the local cache setup
+    already uses. uv links cache wheels to `archive-v0/` with symlinks (`Failed to write to the distribution cache`).
+  - `exfat-browser-profiles` (`browser/launcher.py`): Chromium's throwaway profiles go to
+    `$HERMES_PORTABLE_BROWSER_ROOT`. The profile lock `SingletonLock` is a symlink, so Chromium exits 21 on exFAT.
+  - `exfat-control-fallback` (`gateway/control_socket.py`, macOS and Linux; it probes the directory itself): v1.1.x
+    points `TMPDIR` at `data/cache/scratch`, so upstream's temp-dir fallback for the control socket landed on the
+    stick again (`Gateway control socket failed to start: [Errno 1] Operation not permitted`). The fallback now
+    skips a temp dir whose filesystem cannot hold a socket and takes the next one (`/tmp`).
+  Chromium itself (pm build 1254 = Chromium 158) stays on the drive (`data/tools/chromium-1254`, 421 MB): one
+  download per OS, not per host.
+- Setup (macOS/Linux) installs Hermes' own pinned node/npm/pnpm/ripgrep/ffmpeg with `hermes pm install` (non-fatal):
+  v1.x checks them at every start and otherwise prints `install out of sync ... must rebuild the artifact`.
+  Windows: run `launch.bat pm install node npm pnpm ripgrep ffmpeg` once.
+- `.gitignore`: `.metadata_never_index` (keeps Spotlight off the stick) and `USB-README-*.md`.
+- Drive refreshed from the live Mac: skills (+ the three office skills active), memories, SOUL, provider config and
+  keys (`omniroute` is Mac-local and stays off; a stale `browser.cdp_url` from a one-off Chrome removed), the
+  `Brain/` vault, the 2026-12-30 OpenViking memory snapshot (one verified archive instead of 46k small files) and
+  restore kit v3.
+- Tested on Fedora 44 (x86_64) from the exFAT stick: setup (venv on local disk), `--version`, `doctor`, live chats on
+  Claude Opus 5.5, DeepSeek V4.1 Flash (explabs-free) and the OpenRouter free router, `pm install`, and the browser
+  tool reading a page through pm's Chromium. macOS and Windows were not re-run this round (the Windows changes are
+  the pin bumps and the rg archive name).
+
 ## portable-v1.10.0 - 2026-12-28
 - Pin: hermes-agent **v1.0.7** (commit 364f658 - Mac parity, 2026-12-28). Python 3.14.9 build unchanged:
   v1.0.7 keeps `requires-python >=3.11,<3.15` and its `python_version >= '3.14'` markers; extras

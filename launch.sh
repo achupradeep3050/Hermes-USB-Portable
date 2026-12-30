@@ -113,7 +113,7 @@ fi
 
 # Install/refresh Hermes' Python packages into the venv at $1 via the shared
 # scripts/install-deps.sh (locked set from uv.lock, editable compat install,
-# Playwright, import check, venv stamp). Non-zero on failure.
+# import check, venv stamp). Non-zero on failure.
 _install_hermes_deps() {
     bash "$PORTABLE_ROOT/scripts/install-deps.sh" "$PORTABLE_ROOT" "$1"
 }

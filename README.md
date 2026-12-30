@@ -24,6 +24,12 @@
 
 ---
 
+## 🆕 What's New in portable-v1.11.0 (2026-12-30)
+
+*    **Hermes Agent v1.1.2** pinned (`hermes_agent_ref` in `VERSION`). The runtimes now follow upstream's own package-manager lock: Node **26.15.1**, uv **0.13.5**, ripgrep **15.2.0** (Python 3.14.9 unchanged). The next start on each machine installs it by itself.
+*    **The browser tool works from the stick on Linux.** Hermes v1.x brings its own pinned Chromium (installed once per OS into `data/tools/`), so the portable no longer installs Python Playwright (~600 MB less per OS). Four small exFAT patches keep the few things that need symlinks or sockets on local disk: the package manager's runtime venv and uv cache, Chromium's throwaway profiles, and the gateway control socket. Details in [CHANGELOG.md](CHANGELOG.md).
+*    Setup also installs Hermes' own pinned node/npm/pnpm/ripgrep/ffmpeg (one download per OS), so v1.x no longer warns "install out of sync" on every start.
+
 ## 🆕 What's New in portable-v1.10.0 (2026-12-28)
 
 *    **Hermes Agent v1.0.7** pinned (`hermes_agent_ref` in `VERSION`), uv **0.11.29**; Python 3.14.9 unchanged. The next start on each machine installs it by itself.
@@ -221,7 +227,7 @@ Hermes Portable solves the host-dependency issue by establishing a sandboxed run
 ```mermaid
 graph TD
     A[User triggers launch script] --> B{Runtimes setup?}
-    B -- No / First Run --> C[Download Portable Python 3.13 & Node.js 24]
+    B -- No / First Run --> C[Download Portable Python 3.14 & Node.js 26]
     C --> D[Clone Hermes Agent Source to src/]
     D --> E[Create isolated virtual env using uv]
     E --> F[Install Python & Node packages locally]
@@ -444,7 +450,7 @@ Full reference: [docs/SAFE-EJECT.md](docs/SAFE-EJECT.md).
 ## 🔄 Updating Hermes Agent
 
 The bundled Hermes Agent is **pinned to a release tag**: `hermes_agent_ref:` in `VERSION`
-(currently **`v1.0.7`**). Every setup script and launcher reads that one pin.
+(currently **`v1.1.2`**). Every setup script and launcher reads that one pin.
 
 *   **Via Launcher**: `[4] Advanced Options` → `[5] Update Hermes`. It runs `git pull` on the
     portable repo to fetch the newest launcher and pin. If the pin changed, it restarts the launcher,
@@ -520,7 +526,7 @@ Tagged releases range from **`portable-v1.0.0`** through **`portable-v1.8.3`**. 
 *   This is the exFAT-on-Linux symlink limitation, **fixed automatically in portable-v1.6.0+** — pull/update the launcher and re-run `./launch.sh`. Setup now stages the runtime on local disk and copies it back as plain files (symlinks dereferenced), and builds the Python venv on local disk.
 *   If you previously hit this on an older version, the half-built runtime is harmless to discard: `rm -rf .cache/runtimes/linux-x64` then `./launch.sh`.
 *   The venv lives at `/tmp/hermes-portable-venv-<id>` and is rebuilt automatically if a reboot clears `/tmp` (the launcher detects it on start). The pointer is saved in `.cache/runtimes/linux-x64/venv.path`.
-*   Browser/Playwright web-automation tools stay limited on exFAT-Linux (their browser binaries also need symlinks); pick a different filesystem (ext4) if you need them.
+*   Since portable-v1.11.0 the browser tool works here too: Hermes' own Chromium lives on the drive (`data/tools/chromium-<build>`), while its throwaway profiles, the package manager's runtime venv and its uv cache go to `/tmp/hermes-portable-*-<id>` (they need symlinks). A reboot only costs a quick re-prepare on the next browser use.
 </details>
 
 <details>
@@ -581,10 +587,12 @@ Tagged releases range from **`portable-v1.0.0`** through **`portable-v1.8.3`**. 
 </details>
 
 <details>
-<summary><strong>Playwright / Web Browser tools are failing</strong></summary>
+<summary><strong>Browser tools are failing / "Chromium is not installed"</strong></summary>
 
-*   Some OS sandboxing policies restrict web browsers (Chromium/Firefox) from starting directly inside external/removable directories.
-*   **Solution**: Copy the `hermes-portable` directory onto the local SSD and run from there.
+*   Hermes v1.x uses its own pinned Chromium, which its package manager installs into `data/tools/` on the first browser use (~200 MB download, once per OS). Install it ahead of time with `./launch.sh pm install chromium` (Windows: `launch.bat pm install chromium`).
+*   On Linux the drive must be on portable-v1.11.0 or newer: older launchers could not install anything with Hermes' package manager on exFAT (`failed to symlink file ... Operation not permitted`).
+*   `install out of sync (ffmpeg: not installed ...; node: ...)` at start: run `./launch.sh pm install node npm pnpm ripgrep ffmpeg` once on that OS (setup does it automatically on macOS/Linux).
+*   Some OS sandboxing policies restrict web browsers (Chromium/Firefox) from starting directly inside external/removable directories. **Solution**: copy the `hermes-portable` directory onto the local SSD and run from there.
 </details>
 
 ---

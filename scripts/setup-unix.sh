@@ -96,7 +96,7 @@ if [ "$HERMES_AGENT_REF" = "main" ]; then
 else
     SOURCE_URL="https://github.com/NousResearch/hermes-agent/archive/refs/tags/${HERMES_AGENT_REF}.tar.gz"
 fi
-# Which Python packages get installed (locked set, extras, Playwright pin) is
+# Which Python packages get installed (locked set, extras) is
 # decided in scripts/install-deps.sh, shared with launch.sh.
 
 # ---------------------------------------------------------------------------
@@ -468,7 +468,7 @@ VENV_PYTHON="$VENV_DIR/bin/python"
 # scripts/install-deps.sh is shared with launch.sh (venv rebuilds): it installs
 # the exact package set upstream locks in uv.lock (a fresh resolve hits
 # upstream's Pillow override and fails), then hermes-agent itself (editable,
-# compat mode), then Playwright, verifies `import hermes_cli.main`, and stamps
+# compat mode), verifies `import hermes_cli.main`, and stamps
 # the venv with src/hermes-agent/.portable-ref. UV_CACHE_DIR set above is kept.
 if ! bash "$PORTABLE_ROOT/scripts/install-deps.sh" "$PORTABLE_ROOT" "$VENV_DIR"; then
     echo "[ERROR] Failed to install Hermes dependencies"
@@ -505,6 +505,33 @@ fi
 if [ -d "$RUNTIME_DIR/playwright" ]; then
     step "Removing the unused Playwright browser cache (Hermes v1.x brings its own Chromium) ..."
     rm -rf "$RUNTIME_DIR/playwright" && done_msg "Playwright cache removed"
+fi
+
+# ---------------------------------------------------------------------------
+# 10b. Hermes' own pinned tools (portable-v1.11.0)
+# ---------------------------------------------------------------------------
+# Hermes v1.x checks the node/npm/pnpm/ripgrep/ffmpeg of its package manager
+# (pm) at every start and prints "install out of sync" while they are missing.
+# pm keeps them on the drive (data/tools/<name>-<ver>-<os>-<arch>), so this is
+# one download per OS, not per host. On a drive without symlinks pm's runtime
+# venv and uv cache must live on local disk: the same variables launch.sh sets
+# for scripts/apply-patches.py (exfat-pm-runtime, exfat-uv-cache). Non-fatal:
+# Hermes runs without them (the drive's own node/rg are on PATH).
+step "Installing Hermes' pinned tools (node, npm, pnpm, ripgrep, ffmpeg) ..."
+"$VENV_PYTHON" "$PORTABLE_ROOT/scripts/apply-patches.py" --quiet "$SRC_DIR/hermes-agent" || true
+PM_ENV=(HERMES_HOME="$PORTABLE_ROOT/data" HOME="$PORTABLE_ROOT/.cache/unix-home")
+if [ "$DRIVE_SYMLINKS" = 0 ]; then
+    PM_LOCAL="$LOCAL_BASE/hermes-portable-pm-$DRIVE_ID"
+    mkdir -p "$PM_LOCAL" "$LOCAL_BASE/hermes-uv-cache-$DRIVE_ID" && chmod 700 "$PM_LOCAL" 2>/dev/null || true
+    PM_ENV+=(HERMES_PORTABLE_PM_RUNTIME="$PM_LOCAL/pm-runtime"
+             HERMES_PORTABLE_UV_CACHE="$LOCAL_BASE/hermes-uv-cache-$DRIVE_ID")
+fi
+mkdir -p "$PORTABLE_ROOT/.cache/unix-home"
+if ( cd "$SRC_DIR/hermes-agent" && env "${PM_ENV[@]}" "$VENV_PYTHON" -m hermes_cli.main \
+        pm install node npm pnpm ripgrep ffmpeg ); then
+    done_msg "Hermes tools ready"
+else
+    warn "Hermes tool install failed - Hermes still runs; retry: ./launch.sh pm install node npm pnpm ripgrep ffmpeg"
 fi
 
 # ---------------------------------------------------------------------------

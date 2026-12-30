@@ -14,6 +14,10 @@ supported route when the home directory cannot hold a socket.
 
 Patches (each carries a "hermes-portable patch:" marker in the patched file):
   exfat-control-socket  gateway/control_socket.py   resolve_server_socket_path()
+  exfat-control-fallback gateway/control_socket.py  the temp-dir fallback skips a temp
+                                                     dir that cannot hold sockets either
+                                                     (v1.1.x points TMPDIR at data/cache/
+                                                     scratch, i.e. back onto the drive)
   exfat-loop-tick       gateway/shutdown_watchdog.py loop-tick witness falls back
                                                      to loopback TCP (as on Windows)
   appledouble-tools     tools/registry.py           tool discovery skips the binary
@@ -37,6 +41,10 @@ Patches (each carries a "hermes-portable patch:" marker in the patched file):
                                                      $HERMES_PORTABLE_UV_CACHE (local disk):
                                                      uv's cache links wheels to archive-v0/
                                                      with symlinks.
+  exfat-npm-wrappers    pm/packages.py              npm's self-install links bin/npm with
+  (+ -shebang)                                       symlinks: unpack + /bin/sh wrappers
+                                                     instead (as pm does on Termux) while
+                                                     HERMES_PORTABLE_PM_RUNTIME is set.
 
 Idempotent: a patch whose marker is already present is skipped, so launch.sh
 runs this on every start (two small file reads). Windows uses named pipes and
@@ -226,6 +234,32 @@ def resolve_server_socket_path(home: Path) -> tuple[Path, Optional[Path]]:
     if portable_cache and os.path.isabs(portable_cache):
         return Path(portable_cache)
     return get_default_hermes_root() / "cache" / "uv"
+''',
+    },
+    {
+        "id": "exfat-npm-wrappers",
+        "file": "pm/packages.py",
+        "optional_file": True,
+        "old": '''        if target == "linux-arm64-bionic":
+            from pm.store import extract
+''',
+        "new": '''        # hermes-portable patch: exfat-npm-wrappers - `npm install --global` links bin/npm and bin/npx to the
+        # cli with symlinks, which a Linux exFAT drive refuses (self-install exits 255, EPERM). The portable
+        # launcher sets HERMES_PORTABLE_PM_RUNTIME exactly then: unpack + shell wrappers, as the Termux build does.
+        portable_no_links = bool(os.environ.get("HERMES_PORTABLE_PM_RUNTIME", "").strip())
+        if target == "linux-arm64-bionic" or (portable_no_links and not target.startswith("win32")):
+            from pm.store import extract
+''',
+    },
+    {
+        "id": "exfat-npm-wrapper-shebang",
+        "file": "pm/packages.py",
+        "optional_file": True,
+        "old": '''                wrapper.write_text(
+                    "#!/data/data/com.termux/files/usr/bin/sh\\n"
+''',
+        "new": '''                wrapper.write_text(  # hermes-portable patch: exfat-npm-wrapper-shebang - /bin/sh off Termux
+                    ("#!/data/data/com.termux/files/usr/bin/sh\\n" if target == "linux-arm64-bionic" else "#!/bin/sh\\n") +
 ''',
     },
 ]

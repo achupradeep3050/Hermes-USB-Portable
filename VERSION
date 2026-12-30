@@ -45,6 +45,18 @@ synced_on:               2026-12-30
 #              whenever the venv lives off the drive).
 #          (5) PATCHES: exfat-control-socket and exfat-loop-tick still apply to
 #              v1.1.2 unchanged; appledouble-tools stays "not needed".
+#          (6) LINUX exFAT, three more patches (active only through variables
+#              launch.sh sets when the venv lives off the drive):
+#              exfat-control-fallback - v1.1.x points TMPDIR at data/cache/
+#              scratch, so the control-socket fallback landed on the stick again
+#              (EPERM); it now skips a temp dir that cannot hold sockets (/tmp).
+#              exfat-pm-runtime / exfat-uv-cache - pm's runtime venv
+#              ($HERMES_PORTABLE_PM_RUNTIME) and uv cache ($HERMES_PORTABLE_UV_CACHE)
+#              on local disk: `uv venv` and uv's cache use symlinks, so no pm
+#              install (Chromium, node, ffmpeg ...) could ever run on the stick.
+#          (7) SETUP installs Hermes' own pinned node/npm/pnpm/ripgrep/ffmpeg via
+#              `hermes pm install` (non-fatal; v1.x warns "install out of sync"
+#              at every start without them). Windows drops its Playwright step.
 
 # v1.10.0 — Hermes Agent v1.0.7 pinned (Mac parity, 2026-12-28) + uv 0.11.29.
 #          (1) PIN: hermes_agent_ref v0.23.2 -> v1.0.7 (commit 364f658). Python
