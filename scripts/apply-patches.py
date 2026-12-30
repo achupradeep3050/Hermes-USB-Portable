@@ -22,6 +22,12 @@ Patches (each carries a "hermes-portable patch:" marker in the patched file):
                                                      Reported "not needed" on releases
                                                      that import a fixed module list
                                                      (hermes-agent v1.0.x _TOOL_MODULES).
+  exfat-browser-profiles browser/launcher.py        Chromium's throwaway profiles move to
+                                                     $HERMES_PORTABLE_BROWSER_ROOT (local
+                                                     disk, set by launch.sh when the drive
+                                                     cannot hold symlinks): the profile lock
+                                                     SingletonLock is a symlink, so Chromium
+                                                     exits 21 on a Linux exFAT drive.
 
 Idempotent: a patch whose marker is already present is skipped, so launch.sh
 runs this on every start (two small file reads). Windows uses named pipes and
@@ -39,8 +45,9 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
-PATCHES = [
+PATCHES: list[dict[str, Any]] = [
     {
         "id": "exfat-control-socket",
         "file": "gateway/control_socket.py",
@@ -113,6 +120,26 @@ def resolve_server_socket_path(home: Path) -> tuple[Path, Optional[Path]]:
     return sorted(p for p in candidates if not p.name.startswith("._"))
 ''',
     },
+    {
+        "id": "exfat-browser-profiles",
+        "file": "browser/launcher.py",
+        # browser/launcher.py arrived with hermes-agent v1.1.x; older pins have no such file.
+        "optional_file": True,
+        "old": '''def _ephemeral_root(home: str) -> Path:
+    """Where ``home``'s throwaway profiles live; the reaper deletes nothing outside it."""
+    return Path(home) / "cache" / "browser" / "chromium"
+''',
+        "new": '''def _ephemeral_root(home: str) -> Path:
+    """Where ``home``'s throwaway profiles live; the reaper deletes nothing outside it."""
+    # hermes-portable patch: exfat-browser-profiles - Chromium's profile lock (SingletonLock) is a symlink,
+    # which a Linux exFAT drive cannot store (Chromium exits 21). The portable launcher then names a private
+    # local directory in HERMES_PORTABLE_BROWSER_ROOT; every Hermes home gets its own subfolder there.
+    portable_root = os.environ.get("HERMES_PORTABLE_BROWSER_ROOT", "").strip()
+    if portable_root:
+        return Path(portable_root) / hashlib.sha256(str(home).encode()).hexdigest()[:12] / "chromium"
+    return Path(home) / "cache" / "browser" / "chromium"
+''',
+    },
 ]
 
 MARKER = "hermes-portable patch: "
@@ -148,8 +175,12 @@ def main() -> int:
 
     status = 0
     for patch in PATCHES:
-        target = src / patch["file"]
-        tag = MARKER + patch["id"]
+        target = src / str(patch["file"])
+        tag = MARKER + str(patch["id"])
+        if patch.get("optional_file") and not target.is_file():
+            if not args.quiet:
+                print(f"[OK]    {patch['id']}: not needed - this release has no {patch['file']}")
+            continue
         try:
             text = target.read_text(encoding="utf-8")
         except OSError as exc:

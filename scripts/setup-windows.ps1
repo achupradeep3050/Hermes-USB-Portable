@@ -29,10 +29,12 @@ New-Item -ItemType Directory -Force -Path $RuntimeDir, $SrcDir, $BinDir, $TempDi
 # portable-v1.9.0: Python 3.14.9 (python-build-standalone 20261021). hermes-agent
 # v0.22.x marks its core deps python_version >= '3.14'; 3.13 cannot run it.
 $PythonUrl  = "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.14.9+20261021-x86_64-pc-windows-msvc-install_only.tar.gz"
-$NodeUrl    = "https://nodejs.org/dist/v24.16.0/node-v24.16.0-win-x64.zip"
-$UvVer      = "0.11.29"
+$NodeVer    = "26.15.1"
+$NodeUrl    = "https://nodejs.org/dist/v$NodeVer/node-v$NodeVer-win-x64.zip"
+$UvVer      = "0.13.5"
 $UvUrl      = "https://github.com/astral-sh/uv/releases/download/$UvVer/uv-x86_64-pc-windows-msvc.zip"
-$RgUrl      = "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-pc-windows-msvc.zip"
+$RgVer      = "15.2.0"
+$RgUrl      = "https://github.com/BurntSushi/ripgrep/releases/download/$RgVer/ripgrep-$RgVer-x86_64-pc-windows-msvc.zip"
 $GitUrl     = "https://github.com/git-for-windows/git/releases/download/v2.53.0.windows.1/MinGit-2.53.0-64-bit.zip"
 # Hermes Agent source is pinned to VERSION's hermes_agent_ref - the same pin
 # setup-unix.sh and both launchers read. The cached zip carries the ref, so a
@@ -249,8 +251,11 @@ Write-Done "Python ready"
 # ---------------------------------------------------------------------------
 # 2. Node.js
 # ---------------------------------------------------------------------------
-Write-Step "Installing Node.js 24 LTS ..."
-$nodeArchive = Join-Path $RuntimeDir "node.zip"
+Write-Step "Installing Node.js $NodeVer LTS ..."
+# Versioned name (v1.11.0): the fixed node.zip kept the first Node forever.
+$nodeArchive = Join-Path $RuntimeDir "node-$NodeVer.zip"
+Get-ChildItem $RuntimeDir -Filter "node*.zip" -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -ne $nodeArchive } | Remove-Item -Force -ErrorAction SilentlyContinue
 Download-File $NodeUrl $nodeArchive
 $nodeTemp = Join-Path $TempDir "node"
 Extract-Zip $nodeArchive $nodeTemp
@@ -271,8 +276,11 @@ Write-Done "uv ready"
 # ---------------------------------------------------------------------------
 # 4. ripgrep
 # ---------------------------------------------------------------------------
-Write-Step "Installing ripgrep ..."
-$rgArchive = Join-Path $RuntimeDir "rg.zip"
+Write-Step "Installing ripgrep $RgVer ..."
+# Versioned name (v1.11.0): the fixed rg.zip kept the first ripgrep forever.
+$rgArchive = Join-Path $RuntimeDir "rg-$RgVer.zip"
+Get-ChildItem $RuntimeDir -Filter "rg*.zip" -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -ne $rgArchive } | Remove-Item -Force -ErrorAction SilentlyContinue
 Download-File $RgUrl $rgArchive
 $rgTemp = Join-Path $TempDir "rg"
 Extract-Zip $rgArchive $rgTemp

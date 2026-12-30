@@ -203,9 +203,22 @@ export PYTHONHOME=""
 export PYTHONPATH=""
 export UV_NO_CONFIG=1
 export UV_PYTHON="$RUNTIME_DIR/python/bin/python3"
-export PLAYWRIGHT_BROWSERS_PATH="$RUNTIME_DIR/playwright"
 export NODE_PATH="$RUNTIME_DIR/node/lib/node_modules"
 export NPM_CONFIG_PREFIX="$RUNTIME_DIR/node"
+# Browser (portable-v1.11.0): Hermes v1.x brings its own pinned Chromium (pm,
+# data/tools/) and sets PLAYWRIGHT_BROWSERS_PATH for its children itself. Its
+# throwaway profiles live under data/cache/browser/ by default, but Chromium's
+# profile lock (SingletonLock) is a symlink, which a drive without symlinks
+# (Linux exFAT: the venv lives off the drive for the same reason) cannot hold ->
+# Chromium exits 21. scripts/apply-patches.py (exfat-browser-profiles) reads this
+# variable and keeps those profiles on local disk instead.
+case "$VIRTUAL_ENV" in
+    "$PORTABLE_ROOT"/*) unset HERMES_PORTABLE_BROWSER_ROOT ;;
+    *)  _PB_BASE="/tmp"; [ "$PLATFORM" = "macos" ] && _PB_BASE="${TMPDIR:-/tmp}"
+        _PB_ID="$(echo "$RUNTIME_DIR" | md5sum 2>/dev/null | cut -c1-8 || echo hermes)"
+        export HERMES_PORTABLE_BROWSER_ROOT="${_PB_BASE%/}/hermes-portable-browser-${_PB_ID}"
+        mkdir -p "$HERMES_PORTABLE_BROWSER_ROOT" && chmod 700 "$HERMES_PORTABLE_BROWSER_ROOT" 2>/dev/null || true ;;
+esac
 
 # Prevent Node/npm from writing to host home directory
 export HOME="$PORTABLE_ROOT/.cache/unix-home"

@@ -34,9 +34,10 @@ PY="$VENV/bin/python"
 
 # Optional-dependency groups from hermes-agent's pyproject.toml.
 EXTRAS="all anthropic telegram"
-# Pinned to the chromium build already cached on the drive (playwright/), so an
-# update never rewrites ~500 MB of browser files onto a slow USB stick.
-PLAYWRIGHT_PIN="playwright==1.64.1"
+# portable-v1.11.0: no Python Playwright any more. Hermes Agent v1.x drives its
+# own pinned Chromium (pm's `chromium` package, installed on the first browser
+# use) and no Hermes code imports playwright; the old pin only cost ~600 MB of
+# browser files per OS on the stick.
 
 if [ "$PLATFORM" = "macos" ]; then LOCAL_BASE="${TMPDIR:-/tmp}"; else LOCAL_BASE="/tmp"; fi
 LOCAL_BASE="${LOCAL_BASE%/}"
@@ -89,11 +90,6 @@ if [ "$ok" -ne 1 ]; then
 fi
 rm -f "$REQ"
 [ "$ok" -eq 1 ] || { echo "[ERROR] Installing Hermes' Python packages failed."; exit 1; }
-
-# Playwright (browser tools) is optional: keep its own deps, never fail on it.
-"$UV" pip install --python "$PY" --link-mode=copy "$PLAYWRIGHT_PIN" >/dev/null 2>&1 \
-    || "$PY" -m pip install "$PLAYWRIGHT_PIN" >/dev/null 2>&1 \
-    || echo "[WARN]  Playwright install failed (browser tools will be limited)."
 
 if ! "$PY" -c "import hermes_cli.main" >/dev/null 2>&1; then
     echo "[ERROR] Packages installed, but 'import hermes_cli.main' fails in $VENV."

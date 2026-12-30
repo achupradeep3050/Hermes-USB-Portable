@@ -1,25 +1,50 @@
 # Hermes-USB-Portable — version pin
 # Pairs the portable wrapper version with the exact bundled hermes-agent it ships.
 
-portable_version:        portable-v1.10.0
-hermes_agent_version:    1.0.7
-hermes_agent_ref:        v1.0.7
+portable_version:        portable-v1.11.0
+hermes_agent_version:    1.1.2
+hermes_agent_ref:        v1.1.2
 hermes_agent_upstream:   NousResearch/hermes-agent
-hermes_agent_commit:     364f6582025d4c9c85690e1030924699f175b02d
-synced_on:               2026-12-28
+hermes_agent_commit:     d8778557d325ba4ad5c7da02ec9717c7e7b72e66
+synced_on:               2026-12-30
 
 # `hermes_agent_ref` is the ONE pin every setup script and launcher reads
 # (setup-unix.sh, setup-windows.ps1, launch.sh, launch.bat). Bump it here and
 # the next launch on each machine downloads that release and rebuilds the venv.
 
-# Pinned portable runtimes (v1.9.0: Python moved to 3.14 — hermes-agent v0.22.x
-# marks its core deps python_version >= '3.14'; on 3.13 a chat dies with
-# "No module named 'ruamel'"):
-#   python:     3.14.9   (python-build-standalone 20261021 — same build the official installer ships)
-#   node:       24.16.0  (LTS "Krypton")
-#   uv:         0.11.29  (v1.10.0: hermes-agent v1.0.7's uv.lock is lock revision 5)
-#   ripgrep:    15.1.0
-#   playwright: 1.64.1   (matches the chromium-1234 build already on the drive)
+# Pinned portable runtimes = the versions the pinned hermes-agent release ships
+# itself (its pm/lock.json). v1.11.0 / hermes-agent v1.1.2:
+#   python:     3.14.9   (python-build-standalone 20261021, unchanged)
+#   node:       26.15.1  (LTS "Lithium"; was 24.16.0)
+#   uv:         0.13.5   (was 0.11.29; v1.1.2's uv.lock is lock revision 5)
+#   ripgrep:    15.2.0   (was 15.1.0)
+#   playwright: none     (v1.11.0 drops it: Hermes v1.x uses its own pinned
+#                         Chromium, pm `chromium` 1254 = Chrome 158)
+
+# v1.11.0 — Hermes Agent v1.1.2 + every bundled runtime on upstream's pins (2026-12-30).
+#          (1) PIN: hermes_agent_ref v1.0.7 -> v1.1.2 (commit d877855). Python
+#              3.14.9 stays (requires-python >=3.11,<3.15, core deps still marked
+#              python_version >= '3.14'); extras all/anthropic/telegram exist.
+#          (2) RUNTIMES: node 24.16.0 -> 26.15.1, uv 0.11.29 -> 0.13.5, ripgrep
+#              15.1.0 -> 15.2.0 (setup-unix.sh + setup-windows.ps1). The node and
+#              ripgrep archives now carry their version (node-<ver>.tar.xz,
+#              rg-<ver>.tar.gz) and Node is re-extracted when `node --version`
+#              differs: the fixed names node.tar.xz / rg.tar.gz and the "node/bin
+#              exists -> skip" test kept the FIRST Node and ripgrep forever.
+#          (3) SETUP: a no-symlink drive's deref-copy (stage on local disk ->
+#              cp -RL onto exFAT) is now counted: fewer files on the drive than in
+#              the stage = setup fails, instead of reporting a half-copied tree
+#              (cp's status was swallowed; a full stick would pass).
+#          (4) BROWSER: no Python Playwright any more (no Hermes v1.x code imports
+#              it). Hermes installs its own pinned Chromium on the first browser
+#              use (data/tools/chromium-*), and setup removes the unused
+#              .cache/runtimes/<os>/playwright cache (~600-700 MB per OS).
+#              New patch exfat-browser-profiles: Chromium's SingletonLock is a
+#              symlink, so on a Linux exFAT drive its throwaway profiles go to
+#              $HERMES_PORTABLE_BROWSER_ROOT on local disk (launch.sh sets it
+#              whenever the venv lives off the drive).
+#          (5) PATCHES: exfat-control-socket and exfat-loop-tick still apply to
+#              v1.1.2 unchanged; appledouble-tools stays "not needed".
 
 # v1.10.0 — Hermes Agent v1.0.7 pinned (Mac parity, 2026-12-28) + uv 0.11.29.
 #          (1) PIN: hermes_agent_ref v0.23.2 -> v1.0.7 (commit 364f658). Python

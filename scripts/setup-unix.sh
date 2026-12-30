@@ -66,12 +66,13 @@ case "$ARCH_RAW" in
     *)     PYTHON_ARCH="$ARCH_RAW" ;;
 esac
 
-# Pinned runtime versions. Python 3.14 since portable-v1.9.0: hermes-agent v0.22.x
-# marks its core deps (openai, ruamel, certifi, truststore ...) python_version >= '3.14',
-# so on 3.13 a chat dies with "No module named 'ruamel'". Same build the official
-# installer ships (python-build-standalone 20261021).
+# Pinned runtime versions = what the pinned hermes-agent release itself ships
+# (its pm/lock.json: v1.1.2 pins python 3.14.9+20261021, node 26.15.1, uv 0.13.5,
+# ripgrep 15.2.0). Python 3.14 since portable-v1.9.0: hermes-agent marks its core
+# deps (openai, ruamel, certifi, truststore ...) python_version >= '3.14', so on
+# 3.13 a chat dies with "No module named 'ruamel'".
 PY_TAG="20261021"; PY_VER="3.14.9"
-NODE_VER="24.16.0"; UV_VER="0.11.29"; RG_VER="15.1.0"
+NODE_VER="26.15.1"; UV_VER="0.13.5"; RG_VER="15.2.0"
 if [ "$PLATFORM" = "macos" ]; then
     PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY_TAG}/cpython-${PY_VER}+${PY_TAG}-${PYTHON_ARCH}-apple-darwin-install_only.tar.gz"
     NODE_URL="https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-darwin-${ARCH}.tar.gz"
@@ -234,7 +235,18 @@ _extract_archive() {
     mkdir -p "$dest"
     # -R recursive, -L dereference symlinks -> real files (exFAT-safe).
     cp -RL "$stage/." "$dest/" 2>/dev/null || cp -RLf "$stage/." "$dest/" 2>/dev/null || true
+    # cp's own status is useless here (a dangling symlink in an archive fails it),
+    # so count instead: every file `find -L` sees in the stage must be on the drive.
+    # A full stick otherwise left a half-copied tree that setup reported as ready
+    # (portable-v1.11.0).
+    local want got
+    want="$(find -L "$stage" -type f 2>/dev/null | wc -l | tr -d ' ')"
+    got="$(find "$dest" -type f 2>/dev/null | wc -l | tr -d ' ')"
     rm -rf "$stage"
+    if [ "${got:-0}" -lt "${want:-0}" ]; then
+        echo "        ERROR: only $got of $want files of $(basename "$archive") reached the drive (is it full?)"
+        return 1
+    fi
 }
 
 extract_tgz() { _extract_archive "$1" "$2" "z"; }
@@ -268,15 +280,20 @@ done_msg "Python ready"
 # 2. Node.js
 # ---------------------------------------------------------------------------
 step "Installing Node.js ${NODE_VER} (LTS) ..."
-NODE_ARCHIVE="$RUNTIME_DIR/node.tar.xz"
-if [ "$PLATFORM" = "macos" ]; then
-    NODE_ARCHIVE="$RUNTIME_DIR/node.tar.gz"
-fi
+# Versioned archive name + version-checked extraction (portable-v1.11.0): the old
+# fixed name node.tar.xz and the "node/bin exists -> skip" test kept the first Node
+# forever, so a NODE_VER bump never reached a drive that was already set up.
+NODE_EXT="tar.xz"; [ "$PLATFORM" = "macos" ] && NODE_EXT="tar.gz"
+NODE_ARCHIVE="$RUNTIME_DIR/node-${NODE_VER}.${NODE_EXT}"
 if ! download "$NODE_URL" "$NODE_ARCHIVE"; then
     warn "Node.js download failed — web tools may be limited"
 else
-    # Bug fix: skip re-extraction if already unpacked
-    if [ ! -d "$RUNTIME_DIR/node/bin" ]; then
+    for _old in "$RUNTIME_DIR"/node.tar.xz "$RUNTIME_DIR"/node.tar.gz "$RUNTIME_DIR"/node-*.tar.xz "$RUNTIME_DIR"/node-*.tar.gz; do
+        { [ -f "$_old" ] && [ "$_old" != "$NODE_ARCHIVE" ] && rm -f "$_old"; } || true
+    done
+    _NODE_HAVE="$("$RUNTIME_DIR/node/bin/node" --version 2>/dev/null | sed 's/^v//' || true)"
+    if [ "$_NODE_HAVE" != "$NODE_VER" ]; then
+        [ -n "$_NODE_HAVE" ] && echo "        Replacing Node.js $_NODE_HAVE with $NODE_VER ..."
         if [ "$PLATFORM" = "macos" ]; then
             extract_tgz "$NODE_ARCHIVE" "$RUNTIME_DIR/node" || {
                 warn "Node.js extraction failed — web tools may be limited"
@@ -287,7 +304,7 @@ else
             }
         fi
     else
-        echo "        Already extracted — skipping."
+        echo "        Node.js $NODE_VER already extracted — skipping."
     fi
     [ -d "$RUNTIME_DIR/node/bin" ] && done_msg "Node.js ready"
 fi
@@ -321,8 +338,13 @@ fi
 # ---------------------------------------------------------------------------
 # 4. ripgrep
 # ---------------------------------------------------------------------------
-step "Installing ripgrep ..."
-RG_ARCHIVE="$RUNTIME_DIR/rg.tar.gz"
+step "Installing ripgrep ${RG_VER} ..."
+# Versioned archive name (portable-v1.11.0): the fixed rg.tar.gz kept the first
+# ripgrep forever, the same trap node.tar.xz and uv.tar.gz fell into.
+RG_ARCHIVE="$RUNTIME_DIR/rg-${RG_VER}.tar.gz"
+for _old in "$RUNTIME_DIR"/rg.tar.gz "$RUNTIME_DIR"/rg-*.tar.gz; do
+    { [ -f "$_old" ] && [ "$_old" != "$RG_ARCHIVE" ] && rm -f "$_old"; } || true
+done
 if download "$RG_URL" "$RG_ARCHIVE"; then
     # Stage on local disk: the rg tarball has a man-page symlink that would
     # abort `tar` (under set -e) on exFAT. We only need the rg binary anyway.
@@ -474,14 +496,15 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 10. Install Playwright browsers (optional)
+# 10. Browser: Hermes' own Chromium (portable-v1.11.0)
 # ---------------------------------------------------------------------------
-step "Installing Playwright browsers (optional) ..."
-export PLAYWRIGHT_BROWSERS_PATH="$RUNTIME_DIR/playwright"
-if "$VENV_PYTHON" -m playwright install chromium 2>/dev/null; then
-    done_msg "Playwright browsers ready"
-else
-    warn "Playwright browser install failed (web tools may be limited)"
+# Hermes Agent v1.x installs its pinned Chromium itself (pm's `chromium` package,
+# ~170 MB into data/tools/ on the first browser use) and never imports Python
+# Playwright, so the portable no longer installs Playwright or its browsers.
+# The old Playwright browser cache is unused from this pin on: drop it.
+if [ -d "$RUNTIME_DIR/playwright" ]; then
+    step "Removing the unused Playwright browser cache (Hermes v1.x brings its own Chromium) ..."
+    rm -rf "$RUNTIME_DIR/playwright" && done_msg "Playwright cache removed"
 fi
 
 # ---------------------------------------------------------------------------
