@@ -3,7 +3,7 @@
 # Hermes Portable — Safe Eject
 # ----------------------------------------------------------------------------
 # Saves & organises everything, then safely ejects the USB drive:
-#   1. Stops the Hermes gateway (releases live handles)
+#   1. Stops the Hermes dashboard + gateway (releases live handles)
 #   2. Saves session state + appends a close-out entry to the Brain log
 #   3. Organises the Brain (timestamps, link-integrity check)
 #   4. Flushes all writes to disk (sync)
@@ -55,9 +55,36 @@ echo -e "${CYAN}----------------------------------------------------------------
 echo -e "${BOLD}${WHITE}            HERMES — SAFE EJECT (save · organise · eject)${RESET}"
 echo -e "${CYAN}----------------------------------------------------------------${RESET}"
 echo ""
-echo -e "  This will: stop the gateway, save sessions, organise & sync the"
-echo -e "  Brain, then eject the USB. ${DIM}Nothing is deleted.${RESET}"
+echo -e "  This will: stop the dashboard + gateway, save sessions, organise & sync"
+echo -e "  the Brain, then eject the USB. ${DIM}Nothing is deleted.${RESET}"
 echo ""
+
+# --- 0. the USB Chrome must be closed and saved -------------------------------
+# On Linux/macOS it runs on a working copy in this computer's RAM and saves it to the stick when it closes. Ejected
+# while it is open (or still saving), that session never reaches the stick: it stays on this computer only.
+if command -v python3 >/dev/null 2>&1 && [ -f "$PORTABLE_ROOT/chrome-launcher/launch-chrome.py" ]; then
+    refuse() {   # say why, let the user read it (the menu clears the screen on return), then cancel
+        local line
+        for line in "$@"; do warn "$line"; done
+        if [ "$ASSUME_YES" -ne 1 ] && [ -t 0 ]; then
+            echo ""
+            read -r -p "  Press Enter to return to the menu ..." _ || true
+        fi
+        exit 10
+    }
+    CHROME_USE="$(python3 "$PORTABLE_ROOT/chrome-launcher/launch-chrome.py" --status 2>/dev/null | sed -n 's/^In use: *//p' | head -1)"
+    case "$CHROME_USE" in
+        yes*|starting*)
+            refuse "The USB Chrome is open. Close all its windows and wait for the \"profile saved\"" \
+                   "notification, then eject again; ejecting now would leave this session off the stick." ;;
+        saving*)
+            refuse "The USB Chrome is still saving your profile to the stick. Wait for the \"profile saved\"" \
+                   "notification, then eject again." ;;
+        *leftover*)
+            warn "This computer still holds a USB Chrome session that is not on the stick yet. To take it with"
+            warn "you, cancel, start the USB Chrome once ([7]) and close it, then eject." ;;
+    esac
+fi
 
 if [ "$ASSUME_YES" -ne 1 ]; then
     read -r -p "$(echo -e "  ${CYAN}Proceed? [y/N]: ${RESET}")" reply
@@ -68,12 +95,21 @@ if [ "$ASSUME_YES" -ne 1 ]; then
 fi
 echo ""
 
-# --- 1. stop the gateway ----------------------------------------------------
-info "Stopping Hermes gateway (if running)..."
+# --- 1. stop the dashboard + gateway ------------------------------------------
+# The dashboard ([D]) keeps serving in the background with the drive's sessions database open, and it auto-starts a
+# sessions-only gateway: stop it first, or the unmount below fails ("busy") and a pulled stick can catch it mid-write.
+# HERMES_HOME is pinned to the drive: a bare `hermes` run outside the launcher is the HOST's Hermes, and these
+# commands would stop the host's own dashboard and gateway (on the owner's Mac: the Telegram gateway).
+info "Stopping the Hermes dashboard + gateway (if running)..."
 if command -v hermes >/dev/null 2>&1; then
-    hermes gateway stop >/dev/null 2>&1 && ok "Gateway stopped." || ok "Gateway not running."
+    if HERMES_HOME="$DATA" hermes dashboard --stop >/dev/null 2>&1; then
+        ok "Dashboard stopped (or was not running)."
+    else
+        warn "Could not stop the dashboard: run 'hermes dashboard --stop', then eject again."
+    fi
+    HERMES_HOME="$DATA" hermes gateway stop >/dev/null 2>&1 && ok "Gateway stopped." || ok "Gateway not running."
 else
-    ok "Hermes CLI not on PATH — skipping gateway stop."
+    ok "Hermes CLI not on PATH — skipping the dashboard/gateway stop."
 fi
 
 # --- 2. save session state + close-out log ----------------------------------

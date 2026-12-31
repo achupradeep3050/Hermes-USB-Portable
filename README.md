@@ -389,7 +389,9 @@ scripts/safe-eject.sh --dry-run  # save / organise / sync — skip eject (safe t
 
 **What it does (step by step):**
 ```
-[1] Stop gateway     hermes gateway stop        (releases live file handles)
+[0] USB Chrome       open / starting / still saving -> stops here and says so (close it, wait for "profile saved")
+[1] Stop dashboard   hermes dashboard --stop    (the drive's own: HERMES_HOME pinned to data/)
+    + gateway        hermes gateway stop        (releases live file handles)
 [2] Save sessions    flush data/sessions/*  +   append close-out to Brain/log.md
 [3] Organise Brain   scan notes, verify [[wikilinks]], write .hermes-safe-eject.json
 [4] Sync             sync; sync                 (flush all writes to USB)

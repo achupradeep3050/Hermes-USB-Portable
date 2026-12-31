@@ -1,5 +1,25 @@
 # Changelog
 
+## portable-v1.11.4 - 2026-12-31
+- **Safe Eject (`[5]`) stops the dashboard.** Since v1.11.2 `[D]` keeps the dashboard serving in the background.
+  It holds the drive's sessions database open and starts a gateway of its own. The eject stopped only the
+  gateway, so the unmount failed ("Could not auto-eject") without saying why, and a stick pulled after that could
+  catch the dashboard mid-write. It now runs `hermes dashboard --stop` first, then `hermes gateway stop`.
+- **Both stops are pinned to the drive** (`HERMES_HOME=<drive>/data`). Run by hand outside the launcher, the bare
+  `hermes gateway stop` was the HOST's Hermes: on the owner's Mac it would have stopped the Mac's own gateway.
+  `--stop` is scoped to the invoking home, so only the drive's dashboard is a target.
+- **Safe Eject checks the USB Chrome first.** On Linux and macOS the USB Chrome runs in the computer's RAM and
+  saves to the stick when it closes, so ejecting while it was open (or still saving) left that session off the
+  stick. The eject now stops before touching anything:
+  - open, starting or still saving: it says so and waits for Enter, so the menu's screen clear doesn't hide the
+    message, then exits 10 back to the menu;
+  - a session the computer still holds from an earlier unfinished save: a warning.
+- Verified with the new `scripts/tests/test_safe_eject.py`. It runs on a fake drive root with `--dry-run`, a fake
+  `hermes` that records its calls and `HERMES_HOME`, a stand-in launcher, and the real launcher under a held save
+  lock; one case runs on a pty. Results: 10/10 on macOS (`/bin/bash` 3.2.57 and bash 5.3) and 10/10 on Fedora 44
+  (bash 5.3.9). Against the v1.11.3 script it fails: no refusals, no dashboard stop, and the gateway stop went to
+  the caller's home.
+
 ## portable-v1.11.3 - 2026-12-31
 - **A stick pulled out during a save can no longer hold a profile that looks complete but isn't.** The Chrome
   launcher copies the session back through the page cache and flushes it in one go at the end. It marked the save
