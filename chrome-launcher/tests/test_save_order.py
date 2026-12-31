@@ -23,6 +23,7 @@ import time
 import uuid
 from pathlib import Path
 
+sys.dont_write_bytecode = True   # run from the drive: no __pycache__ on the stick
 LAUNCHER = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parents[1] / 'launch-chrome.py')
 spec = importlib.util.spec_from_file_location('lc', LAUNCHER)
 lc = importlib.util.module_from_spec(spec)

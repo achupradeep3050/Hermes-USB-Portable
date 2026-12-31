@@ -21,6 +21,7 @@ import time
 import uuid
 from pathlib import Path
 
+sys.dont_write_bytecode = True   # run from the drive: no __pycache__ on the stick
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / 'scripts' / 'safe-eject.sh'
 LAUNCHER = REPO / 'chrome-launcher' / 'launch-chrome.py'

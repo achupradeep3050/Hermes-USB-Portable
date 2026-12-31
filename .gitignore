@@ -41,3 +41,6 @@ Hermes-Restore/
 # drive-only additions (2026-11-20)
 OpenViking/
 USB-README-*.md
+
+# Python bytecode (e.g. tests run from the drive)
+__pycache__/
