@@ -340,12 +340,16 @@ Press **`[M]`** at the main menu to switch between all available providers and m
 A browser-based UI for managing Hermes — model/provider config, API keys, sessions, and in-browser chat.
 
 **Open it:**
-- From the launcher, press **`[D] Open Dashboard`**
-- Or run `hermes dashboard --skip-build` from a terminal inside the vault
+- From the launcher, press **`[D] Open Dashboard`**: it opens **signed in** in this computer's browser
+- Or, while it runs, `hermes dashboard --skip-build --port 9139` attaches and opens another signed-in tab
 
-The dashboard is served at **`http://127.0.0.1:9139`** (localhost only).
+The dashboard is served at **`http://127.0.0.1:9139`** (localhost only). The plain address only shows "Open
+Hermes from your terminal": Hermes v1.1.x signs a tab in through a one-use link, which `[D]` mints for you.
 
-**First-launch behaviour:** The server cold-starts in ~60-90 seconds (plugin discovery loads off the USB). The launcher **waits for the server to actually bind** before opening your browser, so you will never see a blank "connection refused" page. Subsequent launches are faster, and if the server is already running it re-opens the tab instantly.
+**First-launch behaviour:** The first `[D]` with a new Hermes release builds the UI (~2 minutes, off the drive:
+pnpm needs symlinks, which a Linux exFAT stick cannot hold). Then the server cold-starts in ~30-90 seconds and the
+launcher **waits for it to answer** before opening your browser; if it stops while starting, the launcher shows
+why. Later launches are faster, and if the server is already running `[D]` opens a new signed-in tab at once.
 
 **What's included:**
 - Model / provider configuration panel
@@ -356,7 +360,7 @@ The dashboard is served at **`http://127.0.0.1:9139`** (localhost only).
 
 **Security:**
 - Bound to **`127.0.0.1` only** — never reachable from the network by default.
-- The SPA carries an **ephemeral session token** injected at serve time; every `/api/*` call requires it.
+- Pages carry no credential: a tab signs in once through a **one-use launch link** (`[D]` mints it).
 - **Do not pass `--insecure`** on an untrusted network — it would expose your API keys.
 
 **Stopping the dashboard:** `hermes dashboard --stop`, or press Ctrl-C in the terminal that launched it.
@@ -522,8 +526,9 @@ Tagged releases range from **`portable-v1.0.0`** through **`portable-v1.8.3`**. 
 <details>
 <summary><strong>Dashboard shows a blank page or "connection refused"</strong></summary>
 
-*   On first launch the server takes ~60-90 seconds to cold-start. The launcher now waits for the server to respond before opening the browser — if you opened it manually too early, wait for the "Dashboard ready at http://127.0.0.1:9139" message in the terminal, then refresh.
-*   If the SPA assets are missing, rebuild with: `cd src/hermes-agent/web && npm install && npm run build`.
+*   The first `[D]` with a new Hermes release builds the UI (~2 minutes), then the server takes ~30-90 seconds to cold-start; the launcher waits for it and shows the log if it stops.
+*   **"Open Hermes from your terminal"** means the tab was opened at the plain address: press `[D]` again for a signed-in tab.
+*   If the SPA assets are missing, rebuild with: `python scripts/build-dashboard-ui.py "$PWD" --force` from the drive root (or delete `src/hermes-agent/hermes_cli/web_dist/` and press `[D]`).
 *   If a stale server is holding the port: `hermes dashboard --stop`, then re-open the dashboard.
 *   See [docs/DASHBOARD.md](docs/DASHBOARD.md) for full troubleshooting.
 </details>

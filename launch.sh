@@ -516,7 +516,9 @@ show_menu() {
     echo ""
     echo -e "${BRIGHT_CYAN}----------------------------------------------------------------${RESET}"
     echo ""
-    if ! read -r -p "$(echo -e "${BRIGHT_CYAN}Select option: ${RESET}")" choice 2>/dev/null; then echo ""; echo -e "${GRAY}Non-interactive input stream ended. Exiting.${RESET}"; exit 0; fi
+    # read -p prints its prompt on stderr, which 2>/dev/null hid: print it on stdout instead.
+    echo -ne "${BRIGHT_CYAN}Select option: ${RESET}"
+    if ! read -r choice 2>/dev/null; then echo ""; echo -e "${GRAY}Non-interactive input stream ended. Exiting.${RESET}"; exit 0; fi
 
     case "$choice" in
         1) menu_chat ;;
@@ -547,7 +549,7 @@ menu_chat() {
     if [ $rc -ne 0 ]; then
         echo -e "${BRIGHT_RED}[!] Hermes exited with code $rc.${RESET}"
     fi
-    read -r -p "Press Enter to return to main menu ..." choice 2>/dev/null || true
+    echo -n "Press Enter to return to main menu ... "; read -r choice 2>/dev/null || true
     detect_status
     show_menu
 }
@@ -556,7 +558,7 @@ menu_setup() {
     safe_clear
     hermes setup || true
     echo ""
-    read -r -p "Press Enter to return to main menu ..." choice 2>/dev/null || true
+    echo -n "Press Enter to return to main menu ... "; read -r choice 2>/dev/null || true
     detect_status
     show_menu
 }
@@ -993,7 +995,9 @@ show_advanced() {
     echo ""
     echo -e "${BRIGHT_CYAN}----------------------------------------------------------------${RESET}"
     echo ""
-    if ! read -r -p "$(echo -e "${BRIGHT_CYAN}Select option: ${RESET}")" choice 2>/dev/null; then echo ""; echo -e "${GRAY}Non-interactive input stream ended. Exiting.${RESET}"; exit 0; fi
+    # read -p prints its prompt on stderr, which 2>/dev/null hid: print it on stdout instead.
+    echo -ne "${BRIGHT_CYAN}Select option: ${RESET}"
+    if ! read -r choice 2>/dev/null; then echo ""; echo -e "${GRAY}Non-interactive input stream ended. Exiting.${RESET}"; exit 0; fi
 
     case "$choice" in
         1) adv_doctor ;;

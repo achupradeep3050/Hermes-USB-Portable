@@ -8,49 +8,67 @@ backend + a pre-built Vite/React single-page app).
 
 1. Launch Hermes (`./launch.sh`).
 2. Press **`D`** → **Open Dashboard**.
-3. The launcher starts the server in the background and **waits until it's
-   actually listening** before opening your browser at
-   **http://127.0.0.1:9139**. The **first launch can take ~60-90s** (plugin
-   discovery loads off the USB); later launches are faster, and if it's already
-   running the browser re-opens instantly.
-4. The server keeps running in the background. Stop it any time with
-   **`hermes dashboard --stop`**.
+3. **First time with a Hermes release only:** the launcher builds the dashboard UI
+   (~2 minutes; it downloads its web packages). See below for why this happens off the drive.
+4. The launcher starts the server in the background, **waits until it answers**
+   (a cold start off the USB takes ~30-90 s) and opens it **signed in** in this
+   computer's default browser. If the server stops while starting, the launcher
+   says so at once and shows the last lines of `data/logs/dashboard.log`.
+5. The server keeps running in the background: press **`D`** again to open another
+   signed-in tab, stop it with **`hermes dashboard --stop`**.
 
-> The wait-for-ready step matters: earlier versions opened the browser
-> immediately, so it landed on a "connection refused" page during the slow cold
-> start and looked broken. The browser now only opens once the server responds.
+### Signed in through a one-use link
 
-Equivalent CLI: `hermes dashboard --skip-build` (start), `hermes dashboard --stop`
-(stop), `hermes dashboard --status` (list running).
+Hermes v1.1.x serves no credential in its pages: the plain address
+`http://127.0.0.1:9139` only shows "Open Hermes from your terminal". Running
+`hermes dashboard` while the server runs attaches to it, mints a **one-use launch
+link** and opens it through a user-only page in `data/webapp/`, so the link never
+appears in a process list. The launcher does exactly that; by hand:
+
+```sh
+hermes dashboard --skip-build --port 9139    # attaches to the running server and opens a signed-in tab
+```
+
+On Linux the launcher hands the page to `scripts/host-browser.sh`, which opens it
+with the user's own `HOME`: with the drive's `HOME` (`.cache/unix-home`) `xdg-open`
+finds no default browser and falls back to the system one (Firefox on Fedora/XFCE)
+with a fresh profile on the stick.
+
+Equivalent CLI: `hermes dashboard --skip-build --no-open` (start in the background),
+`hermes dashboard --stop` (stop), `hermes dashboard --status` (list running).
 
 ## What runs, and where it lives on the drive
 
 | Piece | Location | Persisted on USB? |
 |-------|----------|-------------------|
-| Frontend (built SPA) | `src/hermes-agent/hermes_cli/web_dist/` | ✅ yes (gitignored, physical) |
-| Frontend deps (build only) | `src/hermes-agent/web/node_modules/` (~14 MB) | ✅ yes |
+| Frontend (built SPA, ~7 MB) | `src/hermes-agent/hermes_cli/web_dist/` | ✅ yes (gitignored) |
+| Frontend build (deps, pnpm store) | a temp dir on the computer's local disk | ❌ removed after the build |
 | Backend (`fastapi`/`uvicorn`) | the venv, via `hermes-agent[all]` | ✅ reinstalled on every venv rebuild |
 
-The launcher serves the pre-built SPA with **`--skip-build`**, so no Node/npm is
-needed at runtime — startup is instant. If the build is ever missing (e.g. a
-brand-new drive), the launcher falls back to a one-time `hermes dashboard`
-auto-build using the bundled Node.
+The launcher always serves the pre-built SPA with **`--skip-build`**. When it is
+missing (a new Hermes release, a fresh drive), it runs
+`scripts/build-dashboard-ui.py` first. That script copies only what the web build
+reads into a private temp dir on local disk, runs Hermes' own two build steps
+there and installs `hermes_cli/web_dist` on the drive. It builds off the drive
+because pnpm lays `node_modules` out as symlinks, which a Linux exFAT stick cannot
+hold: Hermes' in-place build failed with `Failed to create symlink ... Operation
+not permitted`, and the server never came up.
 
 ### Rebuilding the frontend (after a hermes-agent sync)
 
 ```sh
-cd src/hermes-agent/web
-npm install          # only if node_modules was cleared
-npm run build        # outputs to ../hermes_cli/web_dist
+python scripts/build-dashboard-ui.py "$PWD" --force    # from the drive root, inside ./launch.sh's environment
 ```
+
+Or delete `src/hermes-agent/hermes_cli/web_dist/` and press **`D`**.
+Do not run plain `hermes dashboard` (without `--skip-build`) from the drive on
+Linux: it tries the in-place build again.
 
 ## Security
 
 - Bound to **`127.0.0.1` only** — never reachable from the network by default.
-- On loopback, the SPA carries an **ephemeral session token** injected into the
-  served HTML at start; every `/api/*` call requires it (a couple of read-only
-  endpoints like `/api/status` are public). A request without the token gets
-  `401`.
+- Pages carry no credential; a browser tab signs in once through a one-use launch
+  link (above), and every sensitive `/api/*` call is checked against that session.
 - Do **not** pass `--insecure` (binds to non-loopback) on an untrusted network —
   it would expose your API keys.
 
@@ -62,8 +80,9 @@ default).
 
 ## Troubleshooting
 
-- **Blank page / 404s** — the dist is missing; rebuild (see above) or run
-  `hermes dashboard` once without `--skip-build`.
+- **"Open Hermes from your terminal"** — the tab was opened at the plain address:
+  press **`D`** again (or run the attach command above) for a signed-in tab.
+- **Blank page / 404s** — the dist is missing; rebuild (see above).
 - **Port already in use** — `hermes dashboard --stop` to kill a stale instance,
   or start on another port with `--port`.
-- **Logs** — dashboard/GUI logs land in `data/logs/` (`gui.log`).
+- **Logs** — `data/logs/dashboard.log`.
