@@ -197,7 +197,8 @@ settings and (within one OS family) your logins travel with the stick.
 The first start creates an empty profile on the stick; sign in once and you stay signed in on the next computer
 of the same OS family. **Close Chrome before unplugging**: on Linux and macOS Chrome runs on a private working
 copy on the computer (Chrome cannot run a profile on the exFAT stick under Linux: its `SingletonLock` is a
-symlink) and the profile is saved back when Chrome closes, with a "profile saved" notification.
+symlink) and the profile is saved back when Chrome closes. Unplug once the "profile saved" notification appears; a
+slow save (minutes for a first save on a USB 2 port) shows "saving to the stick… don't unplug" until then.
 
 **How it works:**
 - One profile per OS family (`chrome-profile/linux|macos|windows/`): Chrome's login encryption is OS-specific.

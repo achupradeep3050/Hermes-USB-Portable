@@ -47,6 +47,7 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -61,6 +62,8 @@ META_FILE = 'hermes-profile.json'   # beside "User Data" in chrome-profile/<os>/
 PART_SUFFIX = '.hermes-part'
 DISK_CACHE_BYTES = 256 * 1024 * 1024
 WORK_HEADROOM = 1024 * 1024 * 1024   # temp space wanted beyond the profile itself
+SLOW_SAVE_NOTICE = 5.0   # seconds: a save still running by then says "saving..." (a first save of a big
+                         # profile to a stick on a USB 2 port takes minutes: 688 MB took 198 s)
 
 # Pure caches: never copied to or from the stick (any depth inside a profile).
 CACHE_DIRS = {
@@ -220,17 +223,32 @@ def check_display(extra):
         'DISPLAY=:0 ./chrome-launcher/launch-chrome.py')
 
 
-def notify(title, body):
+def notify(title, body, replace=None, keep=False):
+    """Desktop notification. On Linux it returns an id: notify(..., replace=id) updates that bubble in
+    place ("saving..." turns into "profile saved"); keep=True asks the desktop not to expire it."""
     try:
         if IS_LINUX and shutil.which('notify-send'):
-            subprocess.run(['notify-send', '-a', 'USB Chrome', '-i', 'google-chrome', title, body],
-                           timeout=10, stdout=DEVNULL, stderr=DEVNULL)
+            cmd = ['notify-send', '-a', 'USB Chrome', '-i', 'google-chrome']
+            extra = ['-p'] + (['-r', str(replace)] if replace else []) + (['-t', '0'] if keep else [])
+            r = subprocess.run(cmd + extra + [title, body], timeout=10, stdout=subprocess.PIPE, stderr=DEVNULL)
+            if r.returncode == 0:
+                nid = r.stdout.decode('ascii', 'replace').strip()
+                return nid if nid.isdigit() else None
+            # a notify-send older than libnotify 0.7.9 knows neither -p nor -r
+            subprocess.run(cmd + [title, body], timeout=10, stdout=DEVNULL, stderr=DEVNULL)
         elif IS_MAC:
             subprocess.run(['osascript', '-e', 'display notification %s with title %s'
                             % (json.dumps(body), json.dumps(title))],
                            timeout=10, stdout=DEVNULL, stderr=DEVNULL)
     except (OSError, subprocess.SubprocessError):
         pass
+    return None
+
+
+def sync_disks():
+    """Flush everything written so far to the drives, the stick included (copy_file does not fsync)."""
+    if hasattr(os, 'sync'):
+        os.sync()
 
 
 # --------------------------------------------------------------------------- profile files
@@ -493,19 +511,44 @@ def chrome_pids(udd):
 class ProfileLock:
     """Serialises launches and saves of one stick profile on this computer."""
 
-    def __init__(self, pid):
+    def __init__(self, pid, wait_msg=None):
         self.path = runtime_dirs()[0] / ('%s.lock' % work_name(pid))
+        self.wait_msg = wait_msg
 
     def __enter__(self):
         import fcntl
         self.fd = os.open(str(self.path), os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
-        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:   # a save (or another launch) holds it: say why we wait
+            if self.wait_msg:
+                say(self.wait_msg)
+            fcntl.flock(self.fd, fcntl.LOCK_EX)
         return self
 
     def __exit__(self, *exc):
         import fcntl
         fcntl.flock(self.fd, fcntl.LOCK_UN)
         os.close(self.fd)
+
+    def busy(self):
+        """Does another process hold the lock right now (a save or a launch in progress)?"""
+        import fcntl
+        try:
+            fd = os.open(str(self.path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+        except OSError:
+            return False
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        else:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return False
+        finally:
+            os.close(fd)
 
 
 def log_path(pid):
@@ -531,7 +574,13 @@ def set_aside(work):
 
 
 def finalize(work, state, notify_user):
-    """Save a finished working copy back to the stick. True = saved and removed."""
+    """Save a finished working copy back to the stick. True = saved and removed.
+
+    Safe against a pulled stick or a killed saver. The "saving" mark reaches the stick before any
+    profile file changes, and the save is marked done (new generation) only after every file has
+    reached it. Copies sit in the page cache until then: on a USB 2 port that takes minutes. A
+    half-written stick therefore never looks complete, and the working copy, deleted only after the
+    last flush, is saved again by the next launch on this computer."""
     usb_dir = Path(state['usb_dir'])
     usb_udd = usb_dir / 'User Data'
     label = state.get('label') or 'the USB stick'
@@ -552,29 +601,50 @@ def finalize(work, state, notify_user):
         return False
     meta['saving'] = {'host': socket.gethostname(), 'since': stamp()}
     write_json(usb_dir / META_FILE, meta)
+    sync_disks()                 # the "saving" mark is on the stick before any profile file changes
     manifest = read_json(work / 'manifest.json')
     t0 = time.time()
-    n_changed, n_removed, nbytes, errors = save_back(work / 'User Data', usb_udd, manifest)
+    notice = {}
+
+    def slow():
+        say('%s still saving (a big profile or a slow USB port): do not unplug the stick yet' % stamp())
+        if notify_user:
+            notice['id'] = notify('USB Chrome: saving to the stick...',
+                                  'Don\'t unplug %s until "profile saved" appears.' % label, keep=True)
+
+    timer = threading.Timer(SLOW_SAVE_NOTICE, slow)
+    timer.daemon = True
+    timer.start()
+    try:
+        n_changed, n_removed, nbytes, errors = save_back(work / 'User Data', usb_udd, manifest)
+        sync_disks()             # every profile file is on the stick before the save is marked done
+    except Exception as e:       # noqa: BLE001 - the stick vanished etc.: keep the copy, report it
+        n_changed = n_removed = nbytes = 0
+        errors = ['the save stopped: %s' % e]
+    finally:
+        timer.cancel()
+        timer.join()             # a "saving..." bubble being shown right now gets its id first
     if errors:
-        os.sync()
-        say('%s %d files could not be written to the stick (working copy kept at %s):' % (stamp(), len(errors), work))
+        say('%s the save to the stick did not complete (working copy kept at %s):' % (stamp(), work))
         for e in errors[:10]:
             say('    ' + e)
         if notify_user:
             notify('USB Chrome: profile NOT fully saved',
-                   '%d files could not be written. Run the launcher again with the stick plugged in.' % len(errors))
+                   'The save to the stick did not complete. Run the launcher again with the stick plugged '
+                   'in: it finishes the save.', replace=notice.get('id'))
         return False
     meta.pop('saving', None)
     meta['generation'] = meta.get('generation', 0) + 1
     meta['saved_at'] = stamp()
     meta['saved_on'] = socket.gethostname()
     write_json(usb_dir / META_FILE, meta)
-    os.sync()
+    sync_disks()                 # the finished save is on the stick: only now drop the working copy
     shutil.rmtree(work, ignore_errors=True)
     say('%s saved to the stick in %.1f s: %d files updated (%.1f MB), %d removed; generation %d'
         % (stamp(), time.time() - t0, n_changed, nbytes / 1048576.0, n_removed, meta['generation']))
     if notify_user:
-        notify('USB Chrome: profile saved', 'Saved to %s. Safe to unplug the stick.' % label)
+        notify('USB Chrome: profile saved', 'Saved to %s. Safe to unplug the stick.' % label,
+               replace=notice.get('id'))
     return True
 
 
@@ -614,7 +684,8 @@ def launch_working_copy(root, chrome, args):
     downloads.mkdir(exist_ok=True)
     env = chrome_env(root)
     home = home_cwd()
-    with ProfileLock(pid):
+    with ProfileLock(pid, wait_msg='Waiting for the last USB Chrome session to finish saving to the stick '
+                                   '(do not unplug it)...'):
         work = find_work(pid)
         if work is not None:
             udd = work / 'User Data'
@@ -731,14 +802,17 @@ def import_profile(root, force):
     if WORKING_COPY and find_work(meta['profile_id']):
         raise RuntimeError('The USB Chrome is running or has an unsaved session on this computer: '
                            'close it, run the launcher once so it saves, then import.')
-    if dst.exists() and any(dst.iterdir()):
-        if not force:
-            say('The stick already has a %s profile at %s. Use --import --force to replace it.' % (OS_KEY, dst))
-            return 1
-        say('Removing the old profile on the stick...')
-        shutil.rmtree(dst)
+    if dst.exists() and any(dst.iterdir()) and not force:
+        say('The stick already has a %s profile at %s. Use --import --force to replace it.' % (OS_KEY, dst))
+        return 1
     if not IS_WIN and os.path.lexists(str(src.parent / 'SingletonLock')):
         say('Note: Chrome is running on this computer; close it first for a clean copy.')
+    meta['saving'] = {'host': socket.gethostname(), 'since': stamp()}
+    write_json(usb_dir / META_FILE, meta)
+    sync_disks()                 # as in finalize(): the stick is marked before its profile changes
+    if dst.exists() and any(dst.iterdir()):
+        say('Removing the old profile on the stick...')
+        shutil.rmtree(dst)
     say('Copying %s\n     -> %s' % (src, dst))
     files, dirs = scan(src.parent, only='Default')
     for d in sorted(dirs):
@@ -750,9 +824,13 @@ def import_profile(root, force):
             copied += 1
         except OSError:
             failed += 1
+    say('Writing it to the stick...')
+    sync_disks()
+    meta.pop('saving', None)
     meta['generation'] = meta.get('generation', 0) + 1
     meta['imported_from'] = '%s (%s)' % (socket.gethostname(), stamp())
     write_json(usb_dir / META_FILE, meta)
+    sync_disks()
     say('Done: %d files copied, %d could not be read (caches are never copied).' % (copied, failed))
     say('Bookmarks, extensions, history and settings come across. Saved logins are encrypted with a key '
         'of this computer, so most sites ask you to sign in once in the USB Chrome.')
@@ -772,12 +850,24 @@ def status(root):
             say('%-10s %s' % (k + ':', meta[k]))
     if WORKING_COPY and meta.get('profile_id'):
         work = find_work(meta['profile_id'])
+        busy = ProfileLock(meta['profile_id']).busy()
+        saving = meta.get('saving') or {}
         if work is None:
             say('In use:    no')
+        elif chrome_pids(work / 'User Data'):
+            say('In use:    yes, Chrome running (working copy %s)' % work)
+        elif busy and saving:
+            say('In use:    saving to the stick now (since %s) - do not unplug it (working copy %s)'
+                % (saving.get('since', '?'), work))
+        elif busy:
+            say('In use:    starting (copying the profile from the stick; working copy %s)' % work)
         else:
-            running = chrome_pids(work / 'User Data')
-            say('In use:    %s (working copy %s)' % ('yes, Chrome running' if running else 'no - unsaved leftover, '
-                                                       'the next launch saves it', work))
+            say('In use:    no - unsaved leftover, the next launch saves it (working copy %s)' % work)
+        if saving and not busy:
+            say('Note:      the last save to the stick (from %s, %s) did not finish; %s'
+                % (saving.get('host', '?'), saving.get('since', '?'),
+                   'the next launch on this computer finishes it' if work is not None else
+                   'some of that session may be missing unless that computer still has it'))
         say('Log:       %s' % log_path(meta['profile_id']))
     return 0
 

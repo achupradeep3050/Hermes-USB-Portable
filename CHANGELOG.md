@@ -1,5 +1,36 @@
 # Changelog
 
+## portable-v1.11.3 - 2026-12-31
+- **A stick pulled out during a save can no longer hold a profile that looks complete but isn't.** The Chrome
+  launcher copies the session back through the page cache and flushes it in one go at the end. It marked the save
+  done (new generation, "saving" mark cleared) *before* that flush. On a USB 2 port the flush took 2½ minutes
+  for a 688 MB first save (~2 MB/s, measured). A stick pulled in that window could say "generation 1, complete"
+  over half-written files, and the next start on that computer would have set the intact working copy aside as
+  `.stale`. The order is now:
+  - the "saving" mark is flushed to the stick before any profile file changes;
+  - the files are flushed before the save is marked done;
+  - the working copy is deleted only after that is flushed too.
+
+  `--import` follows the same order.
+- **A slow save says so.** A save still running after 5 s shows "USB Chrome: saving to the stick... Don't unplug".
+  The bubble stays up, and on finishing it turns into "profile saved – safe to unplug" (or "NOT fully saved") in
+  place. That needs libnotify ≥ 0.7.9; an older notify-send shows two bubbles. The log says "still saving".
+- `--status` reports what is happening:
+  - during a save: "saving to the stick now – do not unplug it" (it said "unsaved leftover");
+  - while a launch copies the profile in: "starting";
+  - when the last save never finished: a note saying so.
+- A launch that must wait for a running save says so instead of sitting silent.
+- A save that stops on an unexpected error (e.g. the stick vanished) is handled like a failed save: the working copy
+  is kept and the notification is updated.
+- Verified:
+  - new unit suite `chrome-launcher/tests/test_save_order.py` (order, killed and failed saves, notices, status, lock wait, notify-send
+    flags against a fake binary): 23/23 on macOS (Python 3.9) and on Fedora 44 (Python 3.14). With the two new
+    flushes removed it fails the order check.
+  - Chrome launcher e2e: Linux 37/37, macOS 11/11; Windows simulation without failures.
+  - A real first save (6272 files, 688 MB, 197.6 s) checked on the stick: Cookies and Web Data pass SQLite's
+    integrity check, and all 11 Google sign-in cookies and the Chrome sign-in token open with Chrome's built-in
+    Linux key.
+
 ## portable-v1.11.2 - 2026-12-31
 - **The dashboard works from the Linux exFAT stick.** On a first run, `[D]` built the UI in place with pnpm, whose
   `node_modules` are symlinks. exFAT cannot hold them (`Failed to create symlink ... Operation not permitted`), so the

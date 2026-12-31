@@ -18,8 +18,12 @@ The first start creates an empty profile on the stick: sign in to your Google ac
 they stay signed in the next time you plug the stick into a computer of the same OS family.
 
 **Close Chrome before you unplug the stick.** On Linux and macOS the profile is saved back to the stick when
-Chrome closes; a "profile saved" notification tells you it is safe to unplug. Starting the launcher again while
-the USB Chrome is open just opens a new window in it.
+Chrome closes. A save that takes more than a few seconds shows **"saving to the stick… don't unplug"**: a first
+save of a big profile on a USB 2 port takes minutes (688 MB took 3½). Wait until that turns into **"profile
+saved – safe to unplug"**. A stick pulled out early anyway is still marked "save in progress", never complete:
+the next start on that computer finishes the save, and any other computer warns that the last save did not
+finish. Starting the launcher again while the USB Chrome is open just opens a new window in it; while a save is
+still running, it waits for the save first.
 
 ## Options
 
@@ -29,7 +33,7 @@ the USB Chrome is open just opens a new window in it.
 | `--import` | copy this computer's own Chrome profile (`Default`) to the stick, once |
 | `--import --force` | replace the profile already on the stick with this computer's |
 | `--wait` | stay in the terminal until Chrome closes and the profile is saved |
-| `--status` | where the profile is, its size, when it was last saved, whether it is in use |
+| `--status` | where the profile is, its size, when it was last saved, whether it is in use or being saved right now |
 | `--chrome PATH` | use this Chrome/Chromium executable (or set `HERMES_CHROME`) |
 
 ## How it works
@@ -62,3 +66,5 @@ the USB Chrome is open just opens a new window in it.
   confinement hides the working copy from them.
 - **`--import`** brings bookmarks, extensions, history, settings and site storage. Saved logins are encrypted
   with a key of the computer they come from, so most sites ask you to sign in once in the USB Chrome.
+- **Tests**: `python3 chrome-launcher/tests/test_save_order.py` checks the save path without Chrome: the order
+  of the saving mark and the flushes, killed and failed saves, the notices, `--status` and the lock wait.
