@@ -1,37 +1,62 @@
 # Portable Chrome Launcher
 
-Carry your Chrome profile (logins, bookmarks, extensions) on the USB drive so you never need to re-login on a new PC.
+Runs the computer's own Google Chrome with a Chrome profile kept on this USB stick: bookmarks, extensions,
+history, settings and (within one OS family) your logins travel with the stick. Downloads go to
+`chrome-downloads/` on the stick.
 
-## Quick Start
+## Start Chrome
 
-1. **Import your current profile** (one-time):
-   ```
-   chrome-launcher\launch-chrome.py --import
-   ```
+| Computer | Run (from the stick's root) |
+|---|---|
+| Linux, macOS | `./chrome-launcher/launch-chrome.py [URL]` in a terminal on the desktop |
+| Windows | double-click `chrome-launcher\chrome.bat`, or `python chrome-launcher\launch-chrome.py [URL]` |
 
-2. **Launch Chrome** from anywhere:
-   ```
-   chrome-launcher\launch-chrome.py [URL]
-   ```
-   Or just double-click `chrome-launcher\chrome.bat`
+`chrome.bat` is a Windows batch file; bash cannot run it.
 
-## What it does
+The first start creates an empty profile on the stick: sign in to your Google account and your sites once and
+they stay signed in the next time you plug the stick into a computer of the same OS family.
 
-- Uses the host PC's Chrome executable (already installed on most PCs)
-- Loads your profile from `chrome-profile/User Data/Default` on this USB
-- Saves downloads to `chrome-downloads/` on this USB
-- Excludes large transient caches (GPUCache, Code Cache, Service Worker cache) to keep ~400MB smaller
+**Close Chrome before you unplug the stick.** On Linux and macOS the profile is saved back to the stick when
+Chrome closes; a "profile saved" notification tells you it is safe to unplug. Starting the launcher again while
+the USB Chrome is open just opens a new window in it.
 
-## Moving to a new PC
+## Options
 
-1. Plug in the USB
-2. Run `chrome-launcher\chrome.bat`
-3. Your YouTube Premium, Google Account, bookmarks — everything is already logged in
+| Option | What it does |
+|---|---|
+| `URL` | page to open |
+| `--import` | copy this computer's own Chrome profile (`Default`) to the stick, once |
+| `--import --force` | replace the profile already on the stick with this computer's |
+| `--wait` | stay in the terminal until Chrome closes and the profile is saved |
+| `--status` | where the profile is, its size, when it was last saved, whether it is in use |
+| `--chrome PATH` | use this Chrome/Chromium executable (or set `HERMES_CHROME`) |
 
-## Updating the profile
+## How it works
 
-If you update bookmarks/extensions on a host PC and want to sync back:
-```
-python chrome-launcher\launch-chrome.py --import --force
-```
-This copies all new profile data from the current PC. You'll need to close Chrome first.
+- **One profile per OS family**: `chrome-profile/linux/`, `chrome-profile/macos/`, `chrome-profile/windows/`
+  (each holds `User Data/` and `hermes-profile.json`). Chrome encrypts logins and cookies with an OS-specific
+  key, so one profile cannot carry logins between Windows, macOS and Linux; keeping them apart stops one OS
+  from wiping the others' logins.
+- **Linux and macOS** run Chrome on a private working copy in the computer's temp space (`/run/user/<uid>`,
+  which is RAM, or `/tmp` on Linux; the per-user temp folder on macOS), never on the stick itself, and write
+  the changed files back when Chrome closes. On Linux Chrome cannot use a profile stored on the exFAT stick:
+  its profile lock (`SingletonLock`) is a symlink, exFAT cannot hold symlinks, and Chrome quits with exit
+  code 21 ("Failed to create a ProcessSingleton").
+- **Logins**: on Linux the profile uses Chrome's built-in key (`--password-store=basic`) and on macOS a fixed
+  test keychain (`--use-mock-keychain`) instead of the computer's own keyring, so they open on every Linux PC
+  or Mac. It also means anyone holding the stick can read them: keep the stick safe. Windows ties logins to
+  the PC and user account, so expect to sign in again on another Windows PC (bookmarks, extensions and
+  history still come along).
+- **Never copied to the stick**: caches (`Cache`, `Code Cache`, GPU/shader caches, Service Worker
+  `CacheStorage`) and the component data Chrome downloads by itself (Safe Browsing lists, on-device models,
+  crash reports).
+- **Interrupted sessions**: if Chrome did not close normally (stick pulled, session killed), the working copy
+  stays on that computer until it reboots and the next launch there saves it to the stick first. A save is
+  refused if the stick's profile changed elsewhere in the meantime (the older session is kept aside as
+  `<working copy>.stale` instead of overwriting newer data).
+- **Which Chrome**: Google Chrome or Chromium installed on the computer (`google-chrome-stable`,
+  `/opt/google/chrome`, `/Applications`, Program Files or a per-user install on Windows). On Linux it falls
+  back to the Chromium the portable Hermes keeps in `data/tools/`. Snap browsers are skipped: snap
+  confinement hides the working copy from them.
+- **`--import`** brings bookmarks, extensions, history, settings and site storage. Saved logins are encrypted
+  with a key of the computer they come from, so most sites ask you to sign in once in the USB Chrome.

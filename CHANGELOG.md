@@ -1,5 +1,32 @@
 # Changelog
 
+## portable-v1.11.1 - 2026-12-31
+- **The portable Chrome launcher (`chrome-launcher/launch-chrome.py`) works on Linux and macOS.** It only knew the
+  two Windows install paths, so on Fedora 44 it stopped with "Google Chrome not found on this PC" although Chrome
+  159 was installed (`/usr/bin/google-chrome-stable`). (`chrome.bat` is Windows-only; bash cannot run it.)
+  - Finds Chrome/Chromium per OS: Linux `google-chrome-stable`/`google-chrome`/`chromium`, `/opt/google/chrome`,
+    the stick's pm Chromium (`data/tools/chromium-*`) as a last resort, snap builds skipped (confinement hides the
+    working copy); macOS `/Applications` and `~/Applications`; Windows Program Files, per-user installs and App
+    Paths. `--chrome PATH` / `HERMES_CHROME` override it.
+  - Linux and macOS run Chrome on a private working copy (`/run/user/<uid>`, i.e. RAM, else `/tmp`; the per-user
+    temp dir on macOS) and write the changed files back to the stick when Chrome closes (a detached watcher +
+    desktop notification; `--wait` stays in the terminal). Chrome cannot run a profile ON the exFAT stick under
+    Linux: `SingletonLock` is a symlink, so it exits 21 ("Failed to create a ProcessSingleton"). Chrome rewrites
+    the title of every process (one space-joined `/proc/<pid>/cmdline`), which the in-use check handles.
+  - A second start while the USB Chrome is open opens a new window in it. A working copy left behind (stick
+    pulled, session killed) is saved at the next launch. A save is refused when the stick's profile changed
+    elsewhere meanwhile (generation counter in `chrome-profile/<os>/hermes-profile.json`); the older session is
+    kept as `<working copy>.stale`.
+  - One profile per OS family (`chrome-profile/{linux,macos,windows}/User Data`), because Chrome's login
+    encryption is OS-specific. Linux runs with `--password-store=basic` (the stored cookies decrypt with Chrome's
+    built-in key, so they open on any Linux PC) and macOS with `--use-mock-keychain` (a login saved on the MacBook
+    opened on the Mac mini). Windows still ties logins to the PC and user account.
+  - First start creates a fresh profile instead of refusing. `--import` copies the host's own profile on every OS
+    and no longer drops `Network/`, IndexedDB, Local/Session Storage and Service Worker data. New `--status`.
+    Chrome gets the real HOME/LOCALAPPDATA/APPDATA when started from inside the portable Hermes.
+  - Verified end to end on Fedora 44 (Chrome 159, the exFAT stick: 36 checks) and macOS 27 (Chrome 159: 11 checks
+    + the cross-Mac login); the Windows branch by a simulated run.
+
 ## portable-v1.11.0 - 2026-12-30
 - Pin: hermes-agent **v1.1.2** (commit d877855, 2026-12-28 - the latest stable; the v1.1.2-based canaries are
   prereleases and skipped). `requires-python >=3.11,<3.15`, the `python_version >= '3.14'` markers and the extras

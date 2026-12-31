@@ -53,7 +53,7 @@
 *    **Zero Host Dependencies**: No pre-installed Python, Node.js, or package managers required on the computer. All runtimes are downloaded locally.
 *    **100% Portable**: Copy the entire directory to a USB flash drive or external SSD. Run it on any Windows, macOS, or Linux computer instantly.
 *    **Obsidian Brain**: A portable long-term memory vault (`Brain/`) that travels on the USB. Maintained by the agent, viewable in Obsidian on any machine.
-*    **Portable Chrome Launcher**: Carry your Chrome profile (logins, bookmarks, extensions) on the USB so you never re-login on a new PC.
+*    **Portable Chrome Launcher**: Run the computer's own Chrome with a profile kept on the USB (Windows, macOS and Linux) - bookmarks, extensions and, within one OS family, your logins travel with the stick.
 *    **Web Dashboard**: Built-in FastAPI + Vite React UI served at `http://127.0.0.1:9139` for config, API keys, sessions, and in-browser chat.
 *    **Safe Eject**: One menu option saves sessions, organises/verifies the Brain, flushes sync, then ejects the drive cleanly.
 *    **Free Model Out of the Box**: Ships configured for NVIDIA's free **DeepSeek V4** NIM endpoint — add a free `nvapi-…` key and the agent works immediately, no paid API required.
@@ -186,35 +186,25 @@ See [docs/SAFE-EJECT.md](docs/SAFE-EJECT.md) for the full Safe Eject workflow.
 
 ## 🌐 Portable Chrome Launcher
 
-Carry your Chrome profile — logins, bookmarks, extensions, everything — on the USB so you never re-login on a new PC.
+Runs the computer's own Google Chrome with a Chrome profile kept on the USB: bookmarks, extensions, history,
+settings and (within one OS family) your logins travel with the stick.
 
-**Quick Start:**
-1. **Import your current profile** (one-time, then you're set):
-   ```
-   chrome-launcher\launch-chrome.py --import
-   ```
-2. **Launch Chrome** from anywhere:
-   ```
-   chrome-launcher\launch-chrome.py [URL]
-   ```
-   Or just double-click `chrome-launcher\chrome.bat`
+**Start it** from the stick's root:
+- Linux / macOS (terminal on the desktop): `./chrome-launcher/launch-chrome.py [URL]`
+- Windows: double-click `chrome-launcher\chrome.bat` (or `python chrome-launcher\launch-chrome.py [URL]`)
+
+The first start creates an empty profile on the stick; sign in once and you stay signed in on the next computer
+of the same OS family. **Close Chrome before unplugging**: on Linux and macOS Chrome runs on a private working
+copy on the computer (Chrome cannot run a profile on the exFAT stick under Linux: its `SingletonLock` is a
+symlink) and the profile is saved back when Chrome closes, with a "profile saved" notification.
 
 **How it works:**
-- Uses the host PC's Chrome executable (already installed on most PCs)
-- Loads your profile from `chrome-profile/User Data/Default` on the USB
+- One profile per OS family (`chrome-profile/linux|macos|windows/`): Chrome's login encryption is OS-specific.
+  Linux uses Chrome's built-in key and macOS a fixed test keychain, so logins open on any Linux PC / Mac
+  (anyone holding the stick can read them); Windows ties logins to the PC.
 - Saves downloads to `chrome-downloads/` on the USB
-- Excludes large transient caches (GPUCache, Code Cache, Service Worker cache) to keep the profile ~400 MB smaller
-
-**Moving to a new PC:**
-1. Plug in the USB
-2. Run `chrome-launcher\chrome.bat`
-3. Your YouTube Premium, Google Account, bookmarks — everything is already logged in
-
-**Update the profile after changes on a host PC:**
-```
-python chrome-launcher\launch-chrome.py --import --force
-```
-Close Chrome first. This copies updated profile data back to the USB.
+- Caches and the component data Chrome downloads by itself never go onto the stick
+- `--import` copies this computer's own profile once, `--status` shows the profile and whether it is in use
 
 For full details see [chrome-launcher/README.md](chrome-launcher/README.md).
 
@@ -259,7 +249,7 @@ hermes-portable/
 ├── launch.bat                 # Windows interactive launcher script
 ├── launch.sh                  # macOS & Linux interactive launcher script
 ├── chrome-launcher/           # Portable Chrome profile launcher
-│   ├── launch-chrome.py       # Imports & launches Chrome with portable profile
+│   ├── launch-chrome.py       # Runs the host's Chrome on the stick's profile (Linux/macOS/Windows)
 │   ├── chrome.bat             # Double-click launcher for Windows
 │   └── README.md              # Full Chrome launcher docs
 ├── scripts/
