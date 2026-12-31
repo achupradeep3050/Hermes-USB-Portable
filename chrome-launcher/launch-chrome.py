@@ -755,7 +755,8 @@ def status(root):
     usb_dir = os_dir(root)
     meta = read_json(usb_dir / META_FILE)
     files, _ = scan(usb_dir / 'User Data')
-    say('Profile:   %s (%s)' % (usb_dir, 'exists' if files else 'not created yet'))
+    say('Profile:   %s (%s)' % (usb_dir, 'exists' if files else
+                                 'new: first saved there when the USB Chrome closes' if meta else 'not created yet'))
     if files:
         say('Size:      %.1f MB in %d files' % (sum(s for s, _ in files.values()) / 1048576.0, len(files)))
     for k in ('profile_id', 'generation', 'saved_at', 'saved_on', 'saving', 'imported_from'):
