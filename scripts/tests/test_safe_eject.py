@@ -189,5 +189,90 @@ if lc.WORKING_COPY:
                     f.unlink()
                 except OSError:
                     pass
+
+# ---------------------------------------------------------------- the real eject path, with fake eject tools
+FAKE_EJECT_TOOL = """#!/bin/sh
+# fake udisksctl / diskutil: busy while $FAKE_BUSY exists; records each call and whether the launcher menu still runs
+la=gone
+[ -n "$FAKE_LAUNCHER_PID" ] && kill -0 "$FAKE_LAUNCHER_PID" 2>/dev/null && la=alive
+echo "$(basename "$0") $1 launcher=$la" >> "$FAKE_REC_EJECT"
+case "$1" in
+    unmount|eject) [ -e "$FAKE_BUSY" ] && exit 1; exit 0 ;;
+    *) exit 0 ;;
+esac
+"""
+FAKE_NOTIFIER = """#!/bin/sh
+printf '%s\\n' "$*" >> "$FAKE_REC_NOTIFY"
+exit 0
+"""
+FAKE_LAUNCH_SH = """#!/bin/bash
+# stands in for the launcher menu: runs the eject, then (like menu_eject) says goodbye and exits a moment later
+export FAKE_LAUNCHER_PID=$$
+bash "$(dirname "$0")/scripts/safe-eject.sh" --yes
+echo "Goodbye!"
+sleep 3
+"""
+TOOL = 'diskutil' if sys.platform == 'darwin' else 'udisksctl'
+NOTIFIER = 'osascript' if sys.platform == 'darwin' else 'notify-send'
+
+
+def real_eject(tmp, wait, free_after=None, via_launcher=True, tmpdir_on_drive=False):
+    root, fb = make_root(tmp)
+    for name, body in ((TOOL, FAKE_EJECT_TOOL), (NOTIFIER, FAKE_NOTIFIER)):
+        (fb / name).write_text(body)
+        (fb / name).chmod(0o755)
+    (root / 'launch.sh').write_text(FAKE_LAUNCH_SH)
+    (root / 'launch.sh').chmod(0o755)
+    td = (root / 'data' / 'cache') if tmpdir_on_drive else (tmp / 'tmpdir')
+    td.mkdir(parents=True)
+    busy = tmp / 'busy'
+    busy.write_text('x')
+    env = env_for(tmp, fb, TMPDIR=str(td), HERMES_EJECT_WAIT=str(wait), FAKE_BUSY=str(busy),
+                  FAKE_REC_EJECT=str(tmp / 'eject.txt'), FAKE_REC_NOTIFY=str(tmp / 'notify.txt'))
+    if shutil.which(TOOL, path=env['PATH']) != str(fb / TOOL):   # never let a test reach the real eject tool
+        raise SystemExit('the fake %s does not shadow the real one: refusing to run' % TOOL)
+    cmd = [BASH, str(root / 'launch.sh')] if via_launcher else [BASH, str(root / 'scripts' / 'safe-eject.sh'), '--yes']
+    t0 = time.time()
+    p = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    if free_after is not None:
+        time.sleep(max(0.0, free_after - (time.time() - t0)))
+        busy.unlink()
+    where = Path('/tmp') if tmpdir_on_drive else td
+    deadline = time.time() + wait + 40
+    while time.time() < deadline and list(where.glob('hermes-eject.*/eject.sh')):
+        time.sleep(0.5)
+    logs = sorted(where.glob('hermes-eject.*/eject.log'), key=lambda f: f.stat().st_mtime)
+    log = logs[-1].read_text() if logs else ''
+    rec = (tmp / 'eject.txt').read_text().splitlines() if (tmp / 'eject.txt').exists() else []
+    notes = (tmp / 'notify.txt').read_text().splitlines() if (tmp / 'notify.txt').exists() else []
+    on_drive = list((root / 'data' / 'cache').glob('hermes-eject.*')) if tmpdir_on_drive else []
+    if tmpdir_on_drive:   # only what this test made: a real eject's log in /tmp must survive
+        for d in logs:
+            if d.stat().st_mtime >= t0 - 1:
+                shutil.rmtree(str(d.parent), ignore_errors=True)
+    return p.returncode, p.stdout + p.stderr, rec, notes, log, on_drive
+
+
+with tempfile.TemporaryDirectory() as t:
+    rc, out, rec, notes, log, _ = real_eject(Path(t), wait=40, free_after=8)
+    tries = [r for r in rec if r.split()[1] in ('unmount', 'eject')]
+    check(bool(tries) and all(r.endswith('launcher=gone') for r in tries),
+          'real eject: no unmount try while the launcher menu still runs (%s)' % tries[:2])
+    check(len(tries) >= 2 and 'ejected' in ' '.join(notes) and ('Safe to remove' in log or 'ejected' in log)
+          and (TOOL == 'diskutil' or any(r.split()[1] == 'power-off' for r in rec)),
+          'real eject: retries while busy, then ejects (+ power-off) and notifies "ejected" (%d tries)' % len(tries))
+    check(rc == 0 and 'ejects by itself' in out and 'notification' in out,
+          'real eject: tells the user to close what still uses the stick and to wait for the notification')
+with tempfile.TemporaryDirectory() as t:
+    rc, out, rec, notes, log, _ = real_eject(Path(t), wait=3, via_launcher=False)
+    check('NOT ejected' in ' '.join(notes) and 'Could not eject' in log,
+          'still busy after HERMES_EJECT_WAIT: "NOT ejected" notification + log (%s)' % notes)
+    if TOOL == 'udisksctl':
+        check(len(log.strip().splitlines()) >= 2, 'Linux: the log lists what still uses the stick')
+with tempfile.TemporaryDirectory() as t:
+    rc, out, rec, notes, log, on_drive = real_eject(Path(t), wait=10, free_after=1, via_launcher=False,
+                                                    tmpdir_on_drive=True)
+    check(not on_drive and 'ejected' in ' '.join(notes),
+          'TMPDIR on the drive: the helper still goes to /tmp (on the drive it would hold it)')
 print('RESULT pass=%d fail=%d' % (RES['pass'], RES['fail']))
 sys.exit(1 if RES['fail'] else 0)

@@ -395,7 +395,7 @@ scripts/safe-eject.sh --dry-run  # save / organise / sync — skip eject (safe t
 [2] Save sessions    flush data/sessions/*  +   append close-out to Brain/log.md
 [3] Organise Brain   scan notes, verify [[wikilinks]], write .hermes-safe-eject.json
 [4] Sync             sync; sync                 (flush all writes to USB)
-[5] Eject            detect volume → eject via detached helper
+[5] Eject            detect volume → detached helper: waits for the menu to close, retries up to 2 min, notifies
 ```
 
 - **macOS:** `diskutil eject "/Volumes/<NAME>"`

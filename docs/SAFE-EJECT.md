@@ -28,7 +28,19 @@ Chrome once (**[7]**) and close it to bring it to the stick.
 `hermes` run outside the launcher is the host's Hermes, and the stops would hit the host's own dashboard and
 gateway. The dashboard goes first: it keeps the drive's sessions database open and starts a gateway of its own.
 
-The eject runs from a small detached helper in `$TMPDIR` that waits ~1s for the launcher to exit, so the volume isn't pulled out from under the running script (which itself lives on the drive).
+The eject runs from a small detached helper in a private temp folder off the drive. It first waits for
+`safe-eject.sh` and the launcher menu to exit: both hold the drive, through their working folder and their own
+script files. Then it keeps trying for up to 2 minutes (`HERMES_EJECT_WAIT`, in seconds) while other programs
+still use the drive, typically terminal windows opened in it. When it finishes, a **desktop notification**
+reports the result, because the launcher's window is gone by then:
+
+- **"USB stick ejected"**: safe to remove;
+- **"USB stick NOT ejected"**: something still holds it. The helper's log (`/tmp/hermes-eject.*/eject.log`,
+  Linux) lists the program, terminal and pid.
+
+Before it hands over, the eject lists what holds the drive right now (Linux), so you know which windows to
+close. **Close the launcher's own terminal window too** if you opened it in the drive. Until v1.11.4 the helper
+tried once, after 1 s, while the launcher still held the drive, so on Linux it never got past "busy".
 
 ## How to use
 **From the launcher**
@@ -45,16 +57,18 @@ scripts/safe-eject.sh --dry-run  # save/organise/sync but DON'T eject (safe to t
 ## Safety guarantees
 - **Confirm prompt** before anything happens (cancel = return to menu, exit code 10). An open or still-saving
   USB Chrome cancels the same way, before the prompt.
-- **Tests:** `python3 scripts/tests/test_safe_eject.py` runs it on a fake drive root (`--dry-run`, a fake
-  `hermes`): the Chrome refusals, the stop order and the pinned `HERMES_HOME`.
+- **Tests:** `python3 scripts/tests/test_safe_eject.py` runs it on a fake drive root with a fake `hermes`:
+  - with `--dry-run`: the Chrome refusals, the stop order and the pinned `HERMES_HOME`;
+  - the real eject path, with fake `udisksctl`/`diskutil` and notifier (it refuses to run unless they shadow
+    the real tools): the wait for the launcher, the retries, the notifications, and the helper kept off the drive.
 - **Nothing is deleted** — only save, organise, sync, unmount.
 - **Read-only-safe** — even if auto-eject is blocked, the data is already synced, so a manual/force eject afterwards is safe.
 
 ## If it can't auto-eject
-Something still holds the volume open. Common culprits and fixes:
+Something still holds the volume open, and the "NOT ejected" notification says so. Common culprits and fixes:
 | Holder | Fix |
 |---|---|
-| A shell `cd`'d into the drive | `cd ~` in that terminal |
+| A terminal opened in the drive (or a program started from one, e.g. an `ssh` session) | Close that window (its shell keeps the drive's folder as its working folder; `cd ~` only frees the shell, not a program running in it) |
 | Obsidian app open on the Brain | Quit Obsidian |
 | A VM / sandbox with the folder mounted | Disconnect the folder / end that session |
 | Spotlight indexing (macOS) | `sudo mdutil -i off "/Volumes/<NAME>"` then retry |

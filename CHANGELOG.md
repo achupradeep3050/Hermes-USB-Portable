@@ -1,5 +1,30 @@
 # Changelog
 
+## portable-v1.11.5 - 2026-12-31
+- **Safe Eject (`[5]`) can now finish the eject.** Its helper tried to unmount ONCE, 1 s after starting. At that
+  moment `safe-eject.sh` and the launcher menu still held the stick (their working folder and their own script
+  files), so on Linux it failed as "busy" every time it ran from the menu. The "Drive unmounted" line never showed.
+  The helper now:
+  - waits for both to exit;
+  - keeps trying for up to 2 minutes (`HERMES_EJECT_WAIT`) while other programs still use the stick, typically
+    terminal windows opened in it;
+  - reports by desktop notification, "USB stick ejected" or "USB stick NOT ejected", with what still holds it in
+    its log.
+- Before handing over, the eject lists what holds the stick right now (Linux: program, terminal and pid from
+  `/proc`; no arguments), so you know which windows to close.
+- The helper and its log live in a private `mktemp -d` folder, never on the stick: a `TMPDIR` there would make the
+  helper itself hold it. The shared `/tmp/hermes-eject.log` is gone. Without udisksctl the helper uses
+  `sudo -n umount`, which cannot hang on a password prompt.
+- Verified with `scripts/tests/test_safe_eject.py`, which now also runs the real eject path with fake
+  `udisksctl`/`diskutil` and notifier (it refuses to run unless the fakes shadow the real tools). It checks:
+  - no unmount try while the launcher menu still runs;
+  - retries while busy, then power-off and an "ejected" notification once free;
+  - "NOT ejected" plus the holder list after the timeout;
+  - the helper never lands on the drive.
+
+  Results: 15/15 on macOS (`/bin/bash` 3.2.57 and bash 5.3), 16/16 on Fedora 44. Against the v1.11.4 script the 5
+  new checks fail: its one try ran while the menu still did (`eject launcher=alive`).
+
 ## portable-v1.11.4 - 2026-12-31
 - **Safe Eject (`[5]`) stops the dashboard.** Since v1.11.2 `[D]` keeps the dashboard serving in the background.
   It holds the drive's sessions database open and starts a gateway of its own. The eject stopped only the

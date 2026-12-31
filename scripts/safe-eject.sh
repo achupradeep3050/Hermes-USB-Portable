@@ -204,58 +204,154 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# Eject from a detached helper so we don't yank the volume out from under this
-# running script (which lives on the drive). The helper waits for us to exit.
-HELPER="$(mktemp "${TMPDIR:-/tmp}/hermes-eject.XXXXXX.sh")"
+# Eject from a detached helper so we don't yank the volume out from under this running script (which lives on the
+# drive). Until v1.11.4 the helper tried once, 1 s after it started, while this script and the launcher menu still
+# held the drive (their working folder and their own script files), so on Linux it always failed as "busy". Now it
+# waits for both to exit, then keeps trying for HERMES_EJECT_WAIT seconds (default 120) while other programs still
+# use the drive (typically terminal windows opened in it), and reports by desktop notification: this window is gone
+# by then.
+EJECT_WAIT="${HERMES_EJECT_WAIT:-120}"
+LABEL="$(basename "$VOL")"
+LAUNCHER_PID=""
+case "$(ps -o command= -p "$PPID" 2>/dev/null)" in *launch.sh*) LAUNCHER_PID="$PPID" ;; esac
+TMP_BASE="${TMPDIR:-/tmp}"
+case "$TMP_BASE" in "$PORTABLE_ROOT"/*) TMP_BASE=/tmp ;; esac   # never on the drive: the helper would hold it
+HELPER_DIR="$(mktemp -d "${TMP_BASE%/}/hermes-eject.XXXXXX")"
+HELPER="$HELPER_DIR/eject.sh"
+EJECT_LOG="$HELPER_DIR/eject.log"
+
+# What still uses the drive (Linux, from /proc): program name, terminal, pid. No arguments are shown.
+cat > "$HELPER_DIR/holders.py" <<'PY'
+import os, sys
+mount = os.path.realpath(sys.argv[1])
+skip = {int(x) for x in sys.argv[2:] if x.isdigit()} | {os.getpid(), os.getppid()}
+
+
+def inside(path):
+    return path == mount or path.startswith(mount.rstrip('/') + '/')
+
+
+out = []
+for p in sorted(int(x) for x in os.listdir('/proc') if x.isdigit()):
+    if p in skip:
+        continue
+    held = False
+    try:
+        held = inside(os.path.realpath('/proc/%d/cwd' % p))
+    except OSError:
+        pass
+    if not held:
+        try:
+            fds = os.listdir('/proc/%d/fd' % p)
+        except OSError:
+            fds = []
+        for fd in fds:
+            try:
+                if inside(os.readlink('/proc/%d/fd/%s' % (p, fd))):
+                    held = True
+                    break
+            except OSError:
+                continue
+    if not held:
+        continue
+    try:
+        name = os.path.basename(open('/proc/%d/cmdline' % p, 'rb').read().split(b'\0')[0].decode('utf-8', 'replace'))
+    except OSError:
+        name = '?'
+    try:
+        tty = os.readlink('/proc/%d/fd/0' % p).replace('/dev/', '')
+    except OSError:
+        tty = ''
+    out.append('%s (%s, pid %d)' % (name or '?', tty if tty.startswith(('pts', 'tty')) else 'no terminal', p))
+extra = len(out) - 12
+print('\n'.join(out[:12] + (['... and %d more' % extra] if extra > 0 else [])))
+PY
+
 case "$OS_RAW" in
     Darwin*)
         cat > "$HELPER" <<EOF
 #!/bin/bash
-cd "\$HOME" || cd /
-sleep 1
-if diskutil eject "$VOL" >/dev/null 2>&1; then
-    echo ""
-    echo "  [OK]   '$VOL' ejected. You can remove the USB now."
-else
-    echo ""
-    echo "  [!!]   Could not auto-eject (something still has it open)."
-    echo "         Close Obsidian / Terminal in the drive, then run:"
-    echo "             diskutil eject \"$VOL\""
-    echo "         Or force (data is already synced):"
-    echo "             diskutil unmountDisk force \"$VOL\""
-fi
-rm -f "$HELPER" 2>/dev/null
+cd / || exit 1
+notify() { osascript -e "display notification \"\$2\" with title \"\$1\"" >/dev/null 2>&1; }
+for _ in \$(seq 1 120); do   # wait (max 60 s) for safe-eject.sh and the launcher menu to exit
+    kill -0 $$ 2>/dev/null || { [ -n "$LAUNCHER_PID" ] && kill -0 "$LAUNCHER_PID" 2>/dev/null; } || break
+    sleep 0.5
+done
+end=\$((SECONDS + $EJECT_WAIT))
+while :; do
+    if diskutil eject "$VOL" >/dev/null 2>&1; then
+        echo "  [OK]   '$VOL' ejected. You can remove the USB now."
+        notify "USB stick ejected" "$LABEL: safe to remove."
+        break
+    fi
+    if [ \$SECONDS -ge \$end ]; then
+        echo "  [!!]   Could not eject '$VOL': something still has it open."
+        notify "USB stick NOT ejected" "Programs still use $LABEL (e.g. Terminal windows opened in it). Close them, then eject it in Finder."
+        break
+    fi
+    sleep 2
+done
+rm -f "\$0" "$HELPER_DIR/holders.py"
 EOF
         ;;
     Linux*)
         cat > "$HELPER" <<EOF
 #!/bin/bash
-cd "\$HOME" || cd /
-sleep 1
-if command -v udisksctl >/dev/null 2>&1 && [ -n "$DEV" ]; then
-    udisksctl unmount -b "$DEV" >/dev/null 2>&1 && udisksctl power-off -b "$DEV" >/dev/null 2>&1 \
-        && { echo; echo "  [OK]   Drive unmounted & powered off. Safe to remove."; } \
-        || { echo; echo "  [!!]   Could not auto-eject. Try: sudo umount \"$VOL\""; }
-else
-    sudo umount "$VOL" >/dev/null 2>&1 && { echo; echo "  [OK]   Unmounted. Safe to remove."; } \
-        || { echo; echo "  [!!]   Could not unmount. Close apps using the drive and retry: umount \"$VOL\""; }
-fi
-rm -f "$HELPER" 2>/dev/null
+cd / || exit 1
+notify() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Hermes USB" -i drive-removable-media "\$1" "\$2" >/dev/null 2>&1; }
+for _ in \$(seq 1 120); do   # wait (max 60 s) for safe-eject.sh and the launcher menu to exit
+    kill -0 $$ 2>/dev/null || { [ -n "$LAUNCHER_PID" ] && kill -0 "$LAUNCHER_PID" 2>/dev/null; } || break
+    sleep 0.5
+done
+end=\$((SECONDS + $EJECT_WAIT))
+while :; do
+    ok=0
+    if command -v udisksctl >/dev/null 2>&1 && [ -n "$DEV" ]; then
+        if udisksctl unmount -b "$DEV" >/dev/null 2>&1; then
+            ok=1
+            udisksctl power-off -b "$DEV" >/dev/null 2>&1
+        fi
+    elif sudo -n umount "$VOL" >/dev/null 2>&1; then
+        ok=1
+    fi
+    if [ "\$ok" = 1 ]; then
+        echo "  [OK]   Drive unmounted & powered off. Safe to remove."
+        notify "USB stick ejected" "$LABEL: safe to remove."
+        break
+    fi
+    if [ \$SECONDS -ge \$end ]; then
+        echo "  [!!]   Could not eject: still in use by"
+        python3 "$HELPER_DIR/holders.py" "$VOL" 2>/dev/null | sed 's/^/           /'
+        notify "USB stick NOT ejected" "Programs still use $LABEL (e.g. terminal windows opened in it). Close them, then eject it in the file manager."
+        break
+    fi
+    sleep 2
+done
+rm -f "\$0" "$HELPER_DIR/holders.py"
 EOF
         ;;
     *)
         err "Auto-eject not supported on $OS_RAW. Eject manually from your file manager."
-        rm -f "$HELPER" 2>/dev/null
+        rm -rf "$HELPER_DIR" 2>/dev/null
         exit 1
         ;;
 esac
 
 chmod +x "$HELPER"
+NOW_HOLDERS=""
+if [ -d /proc/self ] && command -v python3 >/dev/null 2>&1; then
+    NOW_HOLDERS="$(python3 "$HELPER_DIR/holders.py" "$VOL" "$$" "${LAUNCHER_PID:-0}" 2>/dev/null)"
+fi
 echo ""
-ok "Saved & organised. Ejecting now — ${GRAY}this window will return to your shell.${RESET}"
+ok "Saved & organised. The stick ejects by itself as soon as nothing uses it any more."
+if [ -n "$NOW_HOLDERS" ]; then
+    info "Still open in the stick right now - close these (this terminal window included):"
+    echo "$NOW_HOLDERS" | sed 's/^/           /'
+else
+    info "Close this terminal window if it was opened in the stick."
+fi
+info "A notification says when it is safe to remove the stick (it keeps trying for ${EJECT_WAIT} s)."
 # Detached so it survives the launcher exiting and the drive going away.
-nohup bash "$HELPER" >/tmp/hermes-eject.log 2>&1 < /dev/null &
+nohup bash "$HELPER" > "$EJECT_LOG" 2>&1 < /dev/null &
 disown 2>/dev/null || true
-sleep 2
-cat /tmp/hermes-eject.log 2>/dev/null || true
 exit 0
