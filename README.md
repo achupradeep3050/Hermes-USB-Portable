@@ -190,6 +190,7 @@ Runs the computer's own Google Chrome with a Chrome profile kept on the USB: boo
 settings and (within one OS family) your logins travel with the stick.
 
 **Start it** from the stick's root:
+- In the launcher menu (`./launch.sh`): press **`7`** (Launch Chrome)
 - Linux / macOS (terminal on the desktop): `./chrome-launcher/launch-chrome.py [URL]`
 - Windows: double-click `chrome-launcher\chrome.bat` (or `python chrome-launcher\launch-chrome.py [URL]`)
 

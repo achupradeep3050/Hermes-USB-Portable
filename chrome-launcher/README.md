@@ -8,6 +8,7 @@ history, settings and (within one OS family) your logins travel with the stick. 
 
 | Computer | Run (from the stick's root) |
 |---|---|
+| Hermes launcher menu (`./launch.sh`) | press **`7`** (Launch Chrome) |
 | Linux, macOS | `./chrome-launcher/launch-chrome.py [URL]` in a terminal on the desktop |
 | Windows | double-click `chrome-launcher\chrome.bat`, or `python chrome-launcher\launch-chrome.py [URL]` |
 
@@ -37,8 +38,9 @@ the USB Chrome is open just opens a new window in it.
   (each holds `User Data/` and `hermes-profile.json`). Chrome encrypts logins and cookies with an OS-specific
   key, so one profile cannot carry logins between Windows, macOS and Linux; keeping them apart stops one OS
   from wiping the others' logins.
-- **Linux and macOS** run Chrome on a private working copy in the computer's temp space (`/run/user/<uid>`,
-  which is RAM, or `/tmp` on Linux; the per-user temp folder on macOS), never on the stick itself, and write
+- **Linux and macOS** run Chrome on a private working copy in the computer's temp space (whichever private area
+  has the most room: `/tmp` or `/run/user/<uid>`, both RAM on Fedora; the per-user temp folder on macOS), never on the
+  stick itself, and write
   the changed files back when Chrome closes. On Linux Chrome cannot use a profile stored on the exFAT stick:
   its profile lock (`SingletonLock`) is a symlink, exFAT cannot hold symlinks, and Chrome quits with exit
   code 21 ("Failed to create a ProcessSingleton").

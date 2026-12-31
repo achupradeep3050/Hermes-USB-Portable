@@ -1,5 +1,35 @@
 # Changelog
 
+## portable-v1.11.2 - 2026-12-31
+- **The dashboard works from the Linux exFAT stick.** On a first run, `[D]` built the UI in place with pnpm, whose
+  `node_modules` are symlinks. exFAT cannot hold them (`Failed to create symlink ... Operation not permitted`), so the
+  build failed, the server never came up and the menu gave up after 120 s. New `scripts/build-dashboard-ui.py` builds
+  the UI once per Hermes release in a private temp dir on local disk (Hermes' own two build steps, pnpm store
+  included). It installs only `hermes_cli/web_dist` (129 files, ~7 MB) on the drive, and the menu always serves with
+  `--skip-build`. Fedora 44 PC: build 118 s, server ready in 26 s.
+- **`[D]` opens the dashboard signed in.** Hermes v1.1.x pages carry no credential, so the bare `http://127.0.0.1:9139`
+  the menu opened only showed "Open Hermes from your terminal". Once the server answers, the menu now runs `hermes
+  dashboard` again. It attaches, mints a one-use launch link and opens it through a user-only page in `data/webapp/`
+  (the link never shows in a process list). On Linux that page goes through `scripts/host-browser.sh` (`$BROWSER`):
+  - it opens the page with the user's own HOME, because with the drive's HOME xdg-open picked the system browser
+    (Firefox on Fedora/XFCE) with a new profile on the stick;
+  - it drops a TMPDIR that points at the stick, because exFAT holds no sockets.
+- The dashboard wait stops as soon as the server exits and shows the last lines of `data/logs/dashboard.log`; a slow
+  cold start gets 240 s.
+- **`[7] Launch Chrome`** (also `c`) in the main menu runs the portable Chrome launcher. From a tmux window that has no
+  DISPLAY, the menu borrows the attached terminal's DISPLAY/XAUTHORITY (also used for the dashboard tab).
+- The Chrome launcher puts its working copy on the roomiest private temp area. On Fedora that is `/tmp` (half of RAM)
+  rather than `/run/user/<uid>` (10 %), which a profile with synced extensions filled to 928 MB of 1.6 GB in an hour.
+- Menu prompts are visible again: `read -p` writes its prompt to stderr, which the menu silenced with `2>/dev/null`,
+  so "Select option:" never showed.
+- Note: the v1.1.x dashboard starts a sessions-only gateway by itself (no messaging, no cron ticker; it exits after 10
+  idle minutes), so the menu shows the gateway as running while the dashboard is in use.
+- Verified on the Fedora 44 PC through the real menu in tmux:
+  - `[D]` on a first run took 154 s and ended on the full signed-in dashboard in the user's Chrome (sessions page,
+    checked in the window). A probe of the same chain made 21 API calls, none failed.
+  - `[7]` opened a window in the running USB Chrome; `[6]` left the dashboard serving.
+  - Chrome launcher e2e: 37/37 on Linux, 11/11 on macOS.
+
 ## portable-v1.11.1 - 2026-12-31
 - **The portable Chrome launcher (`chrome-launcher/launch-chrome.py`) works on Linux and macOS.** It only knew the
   two Windows install paths, so on Fedora 44 it stopped with "Google Chrome not found on this PC" although Chrome
