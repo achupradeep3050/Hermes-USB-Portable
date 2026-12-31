@@ -60,7 +60,7 @@ WORKING_COPY = not IS_WIN   # Linux + macOS run Chrome on a local working copy
 META_FILE = 'hermes-profile.json'   # beside "User Data" in chrome-profile/<os>/
 PART_SUFFIX = '.hermes-part'
 DISK_CACHE_BYTES = 256 * 1024 * 1024
-WORK_HEADROOM = 768 * 1024 * 1024   # temp space wanted beyond the profile itself
+WORK_HEADROOM = 1024 * 1024 * 1024   # temp space wanted beyond the profile itself
 
 # Pure caches: never copied to or from the stick (any depth inside a profile).
 CACHE_DIRS = {
@@ -386,7 +386,8 @@ def set_download_dir(profile_dir, downloads):
 # --------------------------------------------------------------------------- working copy
 
 def runtime_dirs():
-    """Private temp locations for the working copy, best first (RAM-backed on Linux)."""
+    """Private temp locations for the working copy (pick_base takes the roomiest); the first one
+    also holds the lock and the log, so it must not change between launches."""
     out = []
     if IS_LINUX:
         for d in (os.environ.get('XDG_RUNTIME_DIR'), '/run/user/%d' % os.getuid()):
@@ -432,14 +433,21 @@ def find_work(pid):
 
 
 def pick_base(need):
+    """The private temp location with the MOST free space (at least `need`). On Fedora that is
+    /tmp (RAM, ~half of memory) rather than /run/user/<uid> (RAM, only 10 % of it): a profile with
+    synced extensions grows past 900 MB within the first half hour."""
+    best, best_free = None, -1
     for b in runtime_dirs():
         try:
             st = os.statvfs(str(b))
-            if st.f_bavail * st.f_frsize >= need:
-                return b
         except OSError:
             continue
-    raise RuntimeError('not enough free temp space for the Chrome working copy (needs ~%d MB)' % (need >> 20))
+        free = st.f_bavail * st.f_frsize
+        if free >= need and free > best_free:
+            best, best_free = b, free
+    if best is None:
+        raise RuntimeError('not enough free temp space for the Chrome working copy (needs ~%d MB)' % (need >> 20))
+    return best
 
 
 def _has_arg(cmdline, arg):

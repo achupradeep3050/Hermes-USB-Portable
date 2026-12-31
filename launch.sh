@@ -227,7 +227,17 @@ case "$VIRTUAL_ENV" in
         done ;;
 esac
 
-# Prevent Node/npm from writing to host home directory
+# Prevent Node/npm from writing to host home directory. The real home is kept for the few
+# things that must act as the user on this computer (the browser that opens the dashboard).
+export HERMES_PORTABLE_HOST_HOME="${HERMES_PORTABLE_HOST_HOME:-$HOME}"
+case "$HERMES_PORTABLE_HOST_HOME" in
+    "$PORTABLE_ROOT"/*)   # started from a shell that already had the drive's HOME
+        if [ "$PLATFORM" = "macos" ]; then
+            HERMES_PORTABLE_HOST_HOME="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+        else
+            HERMES_PORTABLE_HOST_HOME="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)"
+        fi ;;
+esac
 export HOME="$PORTABLE_ROOT/.cache/unix-home"
 mkdir -p "$HOME"
 
@@ -494,6 +504,7 @@ show_menu() {
     echo -e "  ${BRIGHT_YELLOW}[2]${RESET}  ${WHITE}Setup / Reconfigure Hermes${RESET}"
     echo -e "  ${BRIGHT_YELLOW}[M]${RESET}  ${WHITE}Switch Model / Provider${RESET}  ${GRAY}fast${RESET}"
     echo -e "  ${BRIGHT_YELLOW}[D]${RESET}  ${WHITE}Open Dashboard${RESET}  ${GRAY}web UI · config · keys · sessions${RESET}"
+    echo -e "  ${BRIGHT_YELLOW}[7]${RESET}  ${WHITE}Launch Chrome${RESET}  ${GRAY}your Chrome profile on this USB${RESET}"
     if [ "$GATEWAY_STATUS" = "Running (PID $GATEWAY_PID)" ]; then
         echo -e "  ${BRIGHT_YELLOW}[3]${RESET}  ${WHITE}Stop Gateway${RESET}  ${RED}[live]${RESET}"
     else
@@ -514,6 +525,7 @@ show_menu() {
         4) show_advanced ;;
         5) menu_eject ;;
         6) menu_exit ;;
+        7|c|C) menu_chrome ;;
         m|M) menu_model ;;
         d|D) menu_dashboard ;;
         e|E) menu_eject ;;
@@ -792,14 +804,58 @@ PY
     fi
 }
 
-# Open a URL in the host's default browser (best-effort, non-blocking).
+# Linux: a shell without a display (the "Hermes USB" tmux window, an ssh login) borrows the
+# desktop's, so the dashboard tab and the USB Chrome open on the screen. tmux keeps the attached
+# terminal's DISPLAY/XAUTHORITY in its session environment; the session bus is per user.
+_adopt_desktop_display() {
+    [ "$PLATFORM" = "linux" ] || return 0
+    if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ -n "${TMUX:-}" ] \
+       && command -v tmux >/dev/null 2>&1; then
+        local _v _l
+        for _v in DISPLAY WAYLAND_DISPLAY XAUTHORITY; do
+            _l="$(tmux show-environment "$_v" 2>/dev/null)" || continue
+            case "$_l" in "$_v="*) export "$_v=${_l#"$_v"=}" ;; esac
+        done
+    fi
+    local _rt
+    _rt="/run/user/$(id -u)"
+    if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$_rt" ]; then export XDG_RUNTIME_DIR="$_rt"; fi
+    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR:-$_rt}/bus" ]; then
+        export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR:-$_rt}/bus"
+    fi
+    return 0
+}
+
+# Open a URL in the host's default browser (best-effort, non-blocking). xdg-open runs with the
+# user's real HOME: with the drive's HOME it finds no default browser and opens a fresh browser
+# profile ON THE STICK.
 _open_url() {
     if [ "$PLATFORM" = "macos" ]; then
         open "$1" >/dev/null 2>&1 &
     elif command -v xdg-open >/dev/null 2>&1; then
-        xdg-open "$1" >/dev/null 2>&1 &
+        _adopt_desktop_display
+        if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+            HOME="${HERMES_PORTABLE_HOST_HOME:-$HOME}" xdg-open "$1" >/dev/null 2>&1 &
+        else
+            echo -e "${GRAY}No desktop display in this terminal - open this in your browser: ${WHITE}$1${RESET}"
+        fi
     else
         echo -e "${GRAY}Open this in your browser: ${WHITE}$1${RESET}"
+    fi
+}
+
+# Open the RUNNING dashboard signed in. Hermes v1.1.x serves no credential in its pages: the bare
+# URL only shows "Open Hermes from your terminal". `hermes dashboard` run again attaches to the
+# running server, mints a one-use launch link and opens it through a user-only page (the link never
+# shows up in a process list). On Linux the page goes to the user's own browser via
+# scripts/host-browser.sh (the drive's HOME would pick the system browser, see there).
+_open_dashboard() {
+    local port="$1"
+    if [ "$PLATFORM" = "linux" ]; then
+        _adopt_desktop_display
+        BROWSER="$PORTABLE_ROOT/scripts/host-browser.sh" hermes dashboard --skip-build --port "$port" || true
+    else
+        hermes dashboard --skip-build --port "$port" || true
     fi
 }
 
@@ -817,30 +873,46 @@ menu_dashboard() {
 
     # Already running? Just (re)open the browser — don't spawn a second server.
     if _http_ok "$url/api/status"; then
-        echo -e "${BRIGHT_GREEN}Dashboard already running.${RESET}  Opening ${WHITE}$url${RESET}"
-        _open_url "$url"
+        echo -e "${BRIGHT_GREEN}Dashboard already running.${RESET}  Opening it ..."
+        _open_dashboard "$port"
+        echo ""
         read -p "Press Enter to return to the menu ..."
         show_menu
         return
+    fi
+
+    # The UI is built ONCE per Hermes release, OFF the drive: pnpm lays node_modules out as
+    # symlinks, which a Linux exFAT stick cannot hold ("Failed to create symlink ... Operation not
+    # permitted"), so `hermes dashboard`'s own in-place build failed there and the server never
+    # came up. The finished UI (a few MB of static files) stays on the drive for every OS.
+    if [ ! -f "$dist" ]; then
+        echo -e "${CYAN}First run - building the dashboard UI once (a few minutes; it downloads its web packages) ...${RESET}"
+        local brc=0
+        python "$PORTABLE_ROOT/scripts/build-dashboard-ui.py" "$PORTABLE_ROOT" || brc=$?
+        if [ "$brc" -ne 0 ] || [ ! -f "$dist" ]; then
+            echo -e "${YELLOW}The dashboard UI could not be built - see the messages above.${RESET}"
+            echo ""
+            read -p "Press Enter to return to the menu ..."
+            show_menu
+            return
+        fi
+        echo ""
     fi
 
     # Start the server DETACHED with --no-open. We open the browser ourselves
     # only AFTER it answers — cold start (plugin discovery off USB) can take
     # ~60-90s, and opening the browser first lands on a connection-refused page.
     mkdir -p "$HERMES_HOME/logs"
-    if [ -f "$dist" ]; then
-        nohup hermes dashboard --skip-build --no-open --port "$port" \
-            > "$HERMES_HOME/logs/dashboard.log" 2>&1 < /dev/null &
-    else
-        echo -e "${DIM}First run — building the dashboard UI once (bundled Node) ...${RESET}"
-        nohup hermes dashboard --no-open --port "$port" \
-            > "$HERMES_HOME/logs/dashboard.log" 2>&1 < /dev/null &
-    fi
+    nohup hermes dashboard --skip-build --no-open --port "$port" \
+        > "$HERMES_HOME/logs/dashboard.log" 2>&1 < /dev/null &
+    local dpid=$!
     disown 2>/dev/null || true
 
-    echo -ne "${CYAN}Starting dashboard${RESET}${DIM} (first launch can take up to ~90s) "
+    # Wait while the server runs; stop at once when it exits (it serves in the foreground).
+    local limit=240
+    echo -ne "${CYAN}Starting dashboard${RESET}${DIM} (a cold start off the USB can take ~60-90s) "
     local i=0
-    until _http_ok "$url/api/status" || [ "$i" -ge 120 ]; do
+    until _http_ok "$url/api/status" || [ "$i" -ge "$limit" ] || ! kill -0 "$dpid" 2>/dev/null; do
         echo -n "."
         sleep 2
         i=$((i + 2))
@@ -848,18 +920,33 @@ menu_dashboard() {
     echo -e "${RESET}"
 
     if _http_ok "$url/api/status"; then
-        echo -e "${BRIGHT_GREEN}Dashboard ready${RESET} (${i}s) — opening ${WHITE}$url${RESET}"
-        _open_url "$url"
+        echo -e "${BRIGHT_GREEN}Dashboard ready${RESET} (${i}s) — opening it signed in ..."
+        _open_dashboard "$port"
         echo ""
-        echo -e "${GRAY}It stays running in the background. Stop it any time with:${RESET}"
+        echo -e "${GRAY}It stays running in the background. Open it again with ${WHITE}[D]${RESET}${GRAY}; stop it with:${RESET}"
         echo -e "    ${WHITE}hermes dashboard --stop${RESET}"
     else
-        echo -e "${YELLOW}Dashboard didn't come up within 120s.${RESET}"
-        echo -e "${GRAY}Check ${WHITE}data/logs/dashboard.log${RESET}${GRAY} and ${WHITE}data/logs/gui.log${RESET}${GRAY}.${RESET}"
+        if kill -0 "$dpid" 2>/dev/null; then
+            echo -e "${YELLOW}Dashboard didn't answer within ${limit}s; it is still starting in the background.${RESET}"
+        else
+            echo -e "${YELLOW}The dashboard server stopped. Last lines of data/logs/dashboard.log:${RESET}"
+        fi
+        tail -n 15 "$HERMES_HOME/logs/dashboard.log" 2>/dev/null | sed 's/^/    /'
     fi
     echo ""
     read -p "Press Enter to return to the menu ..."
     detect_status
+    show_menu
+}
+
+menu_chrome() {
+    safe_clear
+    echo -e "${BRIGHT_YELLOW}USB Chrome${RESET}  ${GRAY}(this computer's Chrome with your Chrome profile on the stick)${RESET}"
+    echo ""
+    _adopt_desktop_display
+    python "$PORTABLE_ROOT/chrome-launcher/launch-chrome.py" || true
+    echo ""
+    read -p "Press Enter to return to the menu ..."
     show_menu
 }
 
